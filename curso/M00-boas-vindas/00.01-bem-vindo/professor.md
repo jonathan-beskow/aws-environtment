@@ -10,7 +10,7 @@ O aluno sai com o emulador ligando, o terminal apontado para ele e o modelo ment
 
 ## Respostas
 - **Pare e pense (AZ):** as vendas parariam. Por isso aplicações sérias rodam em 2 ou mais AZs (alta disponibilidade). Vamos voltar a isso no módulo de redes.
-- **Quebre de propósito:** algo como `Could not connect to the endpoint URL: "https://127.0.0.1:9297/"`. A variável ainda aponta para o emulador, mas ninguém responde nessa porta.
+- **Quebre de propósito:** na prática (testado 2026-12-19, Windows) aparece `NoCredentials: Unable to locate credentials. You can configure credentials by running "aws login"`. Ao desligar, o arquivo `emulator_credentials` some, e o CLI falha antes de tentar a rede (precisa assinar a requisição). Se o arquivo ainda existisse, viria `Could not connect to the endpoint URL`. **Alerte: não rodar `aws login`** (configura credenciais reais). O erro é uma proteção: o terminal está amarrado ao arquivo do emulador.
 - **P1:** região = área geográfica com vários datacenters; AZ = datacenter(s) isolado(s) dentro da região.
 - **P2:** todos chamam a mesma API HTTP da AWS, com requisições assinadas (SigV4).
 - **P3:** dá para errar à vontade e recomeçar do zero sem custo nem lixo acumulado. Também obriga a automatizar (scripts, depois IaC), um hábito profissional.
