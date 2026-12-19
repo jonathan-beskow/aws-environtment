@@ -16,6 +16,7 @@ O que aparece nas aulas e não é óbvio para quem vem do Java. Vale igual no Gi
 | `source arquivo.sh` | roda o script **dentro** deste terminal (as variáveis dele ficam valendo) |
 | `\` no fim da linha | o comando continua na linha de baixo |
 | `'...'` vs `"..."` | aspas simples: nada é interpretado; duplas: `$VAR` e `$(...)` são trocados pelo valor |
+| `!` dentro de `"..."` | no terminal interativo (bash e zsh), `!!` vira **o comando anterior** (*history expansion*): `"Bora!!!"` grava lixo. Texto com `!` vai em aspas simples: `'Bora!!!'` |
 
 ## Virar outro usuário (aulas do IAM)
 
