@@ -108,7 +108,7 @@ source scripts/ambiente.sh
 
 Nessa ordem: traz o que você fez no outro computador, liga a "AWS de mentirinha" (o Docker precisa estar aberto) e aponta este terminal para ela.
 
-Depois abra o Claude Code na pasta e diga: **"bora pra aula"**. Ele lê o bloco **📍 Estado atual** do `PROGRESSO.md`, te diz onde você parou e retoma dali. Se a aula anterior ficou incompleta, ele termina ela antes de passar para a próxima.
+Depois abra o Claude Code na pasta e digite **`/aula`** (ou diga "bora pra aula"). Ele lê o bloco **📍 Estado atual** do `PROGRESSO.md`, te diz onde você parou e retoma dali. Se a aula anterior ficou incompleta, ele termina ela antes de passar para a próxima.
 
 No fim da aula, o Professor Claude te guia no commit:
 
@@ -116,7 +116,7 @@ No fim da aula, o Professor Claude te guia no commit:
 git add -A && git commit -m "aula 00.01: ambiente pronto" && git push
 ```
 
-**Vai parar no meio da aula?** Diga **"vou parar por hoje"** antes de fechar. O professor anota no `PROGRESSO.md` onde você parou e o que falta, e sugere um commit como `aula 01.03 (em andamento): parei no passo 4`. Faça o `git push` se for continuar no outro computador.
+**Vai parar?** Digite **`/parar`** (ou diga "vou parar por hoje") antes de fechar. O professor anota no `PROGRESSO.md` onde você parou e o que falta, e sugere um commit como `aula 01.03 (em andamento): parei no passo 4`. Faça o `git push` se for continuar no outro computador.
 
 ---
 

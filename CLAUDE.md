@@ -63,7 +63,7 @@ Scripts do curso (todos na raiz, todos bash):
 
 ## 4. Ritual de cada sessão
 
-**Início (2 a 5 min).** Faça isto em toda sessão nova, mesmo que o aluno só diga "oi" ou "bora pra aula". Você **não** tem memória de sessões anteriores: o repositório é a única fonte da verdade.
+**Início (2 a 5 min).** Faça isto em toda sessão nova, mesmo que o aluno só diga "oi" ou "bora pra aula". O atalho `/aula` (`.claude/commands/aula.md`) dispara este ritual; o `/parar` (`.claude/commands/parar.md`) dispara o "Parando no meio" / "Fim da aula". Você **não** tem memória de sessões anteriores: o repositório é a única fonte da verdade.
 1. Se o aluno trocou de máquina: `git pull` antes de tudo.
 2. Leia `PROGRESSO.md` (bloco **📍 Estado atual**, pilha de revisão, notas do professor) e rode `git log --oneline -5` para ver os últimos commits.
 3. Confira o ambiente: `bash scripts/emulador.sh status`. Se estiver desligado, peça para o aluno ligar e rodar `source scripts/ambiente.sh`.

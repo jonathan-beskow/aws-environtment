@@ -12,6 +12,9 @@ saida*
 downloads/
 .ensaio*/
 
+# Permissões pessoais do Claude Code (cada máquina tem as suas)
+.claude/settings.local.json
+
 # Segurança: nada de credenciais no repositório
 *.pem
 *.p12
