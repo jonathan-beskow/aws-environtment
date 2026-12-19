@@ -1,0 +1,15 @@
+# Windows e Mac usam o mesmo repositório: scripts precisam de fim de linha LF
+* text=auto
+*.sh   text eol=lf
+mvnw   text eol=lf
+*.cmd  text eol=crlf
+*.json text eol=lf
+*.md   text eol=lf
+*.java text eol=lf
+*.xml  text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.sql  text eol=lf
+*.jar  binary
+*.zip  binary
+*.png  binary

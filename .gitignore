@@ -1,0 +1,20 @@
+# Build e IDEs
+target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Arquivos temporários das aulas (downloads, zips de Lambda, saídas)
+*.zip
+saida*
+downloads/
+.ensaio*/
+
+# Segurança: nada de credenciais no repositório
+*.pem
+*.p12
+credentials
+*credentials*.txt
+.env

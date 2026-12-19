@@ -1,0 +1,9 @@
+services:
+  postgres:
+    image: 'postgres:17'
+    environment:
+      - 'POSTGRES_DB=borashow'
+      - 'POSTGRES_PASSWORD=bora'
+      - 'POSTGRES_USER=bora'
+    ports:
+      - '5432'
