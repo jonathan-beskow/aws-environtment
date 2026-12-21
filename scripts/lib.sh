@@ -66,6 +66,38 @@ negado()    { case "$(simulacao "$@")" in implicitDeny|explicitDeny) return 0 ;;
 # ---------- S3 ----------
 existe_bucket() { aws s3api head-bucket --bucket "$1"; }
 existe_objeto() { aws s3api head-object --bucket "$1" --key "$2"; }
+content_type_objeto() {  # content_type_objeto <bucket> <chave>  -> imprime o Content-Type
+  aws s3api head-object --bucket "$1" --key "$2" --query ContentType --output text 2>/dev/null
+}
+metadado_objeto() {  # metadado_objeto <bucket> <chave> <nome>  -> imprime o valor do metadado x-amz-meta-<nome>
+  aws s3api head-object --bucket "$1" --key "$2" --query "Metadata.\"$3\"" --output text 2>/dev/null
+}
+versionamento_ligado() { [ "$(aws s3api get-bucket-versioning --bucket "$1" --query Status --output text 2>/dev/null)" = "Enabled" ]; }
+bucket_policy_contem() {  # bucket_policy_contem <bucket> <texto>
+  aws s3api get-bucket-policy --bucket "$1" --query Policy --output text 2>/dev/null | grep -q -- "$2"
+}
+lifecycle_contem() {  # lifecycle_contem <bucket> <texto>  (procura no JSON das regras)
+  aws s3api get-bucket-lifecycle-configuration --bucket "$1" --output json 2>/dev/null | grep -q -- "$2"
+}
+bloqueio_publico_ligado() {
+  [ "$(aws s3api get-public-access-block --bucket "$1" \
+      --query 'PublicAccessBlockConfiguration.[BlockPublicAcls,IgnorePublicAcls,BlockPublicPolicy,RestrictPublicBuckets]' \
+      --output text 2>/dev/null)" = "$(printf 'True\tTrue\tTrue\tTrue')" ]
+}
+qtd_versoes() {  # qtd_versoes <bucket> <chave>  -> número de versões (sem contar delete markers)
+  aws s3api list-object-versions --bucket "$1" --prefix "$2" \
+    --query "length(Versions[?Key=='$2'] || \`[]\`)" --output text 2>/dev/null
+}
+# simulacao_com_bucket_policy <arn-principal> <acao> <recurso> <bucket> [prefixo]  -> allowed | implicitDeny | explicitDeny
+# Considera a bucket policy do bucket (resource-based). Com [prefixo], preenche a chave de condição s3:prefix.
+simulacao_com_bucket_policy() {
+  _pol="$(aws s3api get-bucket-policy --bucket "$4" --query Policy --output text 2>/dev/null)"
+  [ -n "$_pol" ] || { echo semPolicy; return 0; }
+  aws iam simulate-principal-policy --policy-source-arn "$1" --action-names "$2" --resource-arns "$3" \
+    --resource-policy "$_pol" \
+    ${5:+--context-entries "ContextKeyName=s3:prefix,ContextKeyValues=$5,ContextKeyType=string"} \
+    --query "EvaluationResults[0].EvalDecision" --output text 2>/dev/null
+}
 
 # ---------- SQS ----------
 existe_fila() { aws sqs get-queue-url --queue-name "$1"; }

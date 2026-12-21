@@ -21,9 +21,11 @@ Os erros vêm de três lugares diferentes, e saber qual é metade do diagnóstic
 
 | Onde nasceu | Exemplo | Significa |
 |---|---|---|
-| 🖥️ No próprio CLI | `Invalid choice`, `the following arguments are required` | o comando está errado; nem chegou na AWS |
+| 🖥️ No próprio CLI | `(ParamValidation)`, `Invalid choice`, `the following arguments are required` | o comando está errado; nem chegou na AWS |
 | 🔌 Na conexão | `Could not connect to the endpoint URL` | ninguém respondeu (emulador desligado? internet?) |
-| ☁️ Na AWS | `(ParameterNotFound)`, `(AccessDenied)` | a AWS recebeu, entendeu e recusou |
+| ☁️ Na AWS | `(ParameterNotFound) when calling the GetParameter operation` | a AWS recebeu, entendeu e recusou |
+
+🔎 **A pista que não falha:** tem `when calling the XYZ operation`? A requisição chegou e a AWS respondeu (☁️). Não tem, e no fim aparece o bloco `usage: aws ...`? O CLI barrou antes de sair (🖥️). Cuidado: o CLI novo também põe um código entre parênteses nos erros dele, como `(ParamValidation)`, então os parênteses sozinhos não provam nada.
 
 ## ⌨️ Mão na massa: preveja, rode, leia
 
@@ -55,17 +57,19 @@ aws sts get-caller-identity --debug 2>&1 | grep -i "https://127"
 
 > ✋ **Checkpoint:** o que essa saída prova sobre o "tudo é API" da aula 00.01?
 
-**O erro mais perigoso é o que não aparece.** Abra um terminal **novo**, não rode o `ambiente.sh` e digite:
+**O erro mais perigoso é o que não aparece.** Vamos simular um terminal sem credenciais, **sem sair do emulador**: apague só a variável das credenciais, e só para este comando:
 
 ```bash
-aws sts get-caller-identity
+AWS_SHARED_CREDENTIALS_FILE= aws sts get-caller-identity
 ```
 
-Duas coisas podem acontecer:
-- `Unable to locate credentials`: esse terminal não está ligado a nenhuma AWS.
-- Aparece uma **conta de verdade**, como a da sua empresa no Mac de trabalho! Por isso todo comando do curso começa com `source scripts/ambiente.sh`, e a conta certa é sempre `000000000000`.
+🐚 `VAR= comando` zera a variável **só para aquele comando**. O endpoint continua sendo o emulador, então é seguro.
 
-Feche esse terminal.
+Resultado: `(NoCredentials) Unable to locate credentials`. Sem chave, o CLI não consegue assinar (SigV4) a requisição, e ela nem sai (🖥️).
+
+Agora o perigo de verdade: num terminal **sem** o `ambiente.sh`, numa máquina com credenciais reais (como um Mac de trabalho), **não aparece erro nenhum**. O comando funciona, na conta da empresa. Por isso todo comando do curso começa com `source scripts/ambiente.sh`, e a conta certa é sempre `000000000000`.
+
+> ⚠️ Nunca abra um terminal sem `ambiente.sh` "só para ver o erro". Para simular falta de configuração, apague a variável no próprio comando, como acima.
 
 ## 🏆 Desafio: comece sua colinha de erros
 

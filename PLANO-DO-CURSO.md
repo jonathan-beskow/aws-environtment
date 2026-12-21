@@ -43,17 +43,17 @@ Legenda: ✍️ aula escrita · 📋 planejada (escrita um ou dois módulos ante
 | 01.06 | A BoraShow assume uma role | `StsAssumeRoleCredentialsProvider`, renovação automática |
 | 01.07 | 🐉 Menor privilégio | revisar uma policy perigosa e reescrever do jeito certo |
 
-### M02: S3, arquivos na nuvem 📋
-| Aula | Título |
-|---|---|
-| 02.01 | Buckets e objetos pelo CLI |
-| 02.02 | Prefixos, listagem e metadados |
-| 02.03 | Upload do banner do show em Java (`S3Client`) |
-| 02.04 | URL temporária para o público (presigned URL) |
-| 02.05 | Block Public Access e bucket policy (resource-based vs identity-based; `Condition` com `s3:prefix` para esconder `rascunhos/`) |
-| 02.06 | Versionamento: o banner apagado sem querer |
-| 02.07 | Lifecycle e classes de armazenamento (custo) |
-| 02.08 | 🐉 Boss 1: banner ponta a ponta com a role mínima da app |
+### M02: S3, arquivos na nuvem ✍️
+| Aula | Título | Você sai sabendo |
+|---|---|---|
+| 02.01 | Buckets e objetos pelo CLI | bucket, objeto, chave; nome global; `s3` vs `s3api`; `cp`, `sync`, `rm`, `rb` |
+| 02.02 | Prefixos, listagem e metadados | "pastas" não existem; `--prefix`/`--delimiter`; Content-Type e metadados |
+| 02.03 | Upload do banner em Java | `S3Client` como bean, a app grava como a role; permissão avaliada a cada requisição |
+| 02.04 | URL temporária: presigned URL | `S3Presigner`; a URL carrega a permissão de quem assinou; expiração e adulteração |
+| 02.05 | Block Public Access e bucket policy | resource-based vs identity-based, `Principal`, Deny com `Condition s3:prefix` |
+| 02.06 | Versionamento: o banner apagado sem querer | versões, delete marker, recuperar; versionamento não é backup |
+| 02.07 | Lifecycle e classes de armazenamento | classes e custo, regras de transição/expiração, multipart abandonado |
+| 02.08 | 🐉 Boss 1: banner ponta a ponta com a role mínima | policy mínima da app, prova com simulador, app + URL temporária, defesa em profundidade |
 
 ## Fase 2: Construindo
 
