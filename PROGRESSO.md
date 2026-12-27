@@ -1,22 +1,22 @@
 # Progresso
 
-**Nível:** 🐣 Estagiário · **XP:** 650 / 1.500
+**Nível:** 🐣 Estagiário · **XP:** 750 / 1.500
 
 ## 📍 Estado atual
 _(o Professor Claude atualiza este bloco no fim de TODA sessão, mesmo no meio de uma aula, antes do commit)_
 
-- **Aula atual:** 00.05, Conhecendo o código da BoraShow
+- **Aula atual:** 00.06, Java conversa com a AWS
 - **Status:** não iniciada
 - **Onde parou:** -
 - **Pendências do verificar:** -
 - **Perguntas finais:** não feitas
-- **Última sessão:** 2026-12-21 (máquina: Mac)
-- ⚠️ **Antes da 00.05 no Mac:** o `./mvnw test` falha. O JFrog da empresa (mirror do `~/.m2/settings.xml`) bloqueia o `commons-codec 1.22.1` (CVE crítica, 9.1) e sugere a versão `1.23.0`. Testado: `-Dcommons-codec.version=1.23.0` resolve. O aluno deve fixar isso na `<properties>` do `pom.xml` (é leitura de erro: ele já identificou quem bloqueou). Não mexer no `settings.xml`.
+- **Última sessão:** 2026-12-27 (máquina: Mac)
+- ✅ O bloqueio do `commons-codec` no Mac (JFrog da empresa) foi resolvido na 00.05: `<commons-codec.version>1.23.0</commons-codec.version>` nas `<properties>` do `pom.xml`. Se o Windows reclamar de algo parecido, é a mesma família de erro.
 
 > Status possíveis: `não iniciada` · `em andamento` · `concluída`. Uma aula só fica `concluída` quando o `verificar.sh` dá tudo ✅ **e** as 3 perguntas foram feitas. Aí a "Aula atual" passa para a próxima, com status `não iniciada`.
 
 ## Módulos
-- [ ] M00: Boas-vindas e laboratório (4/7)
+- [ ] M00: Boas-vindas e laboratório (5/7)
 - [ ] M01: IAM (0/7)
 
 ## Aulas
@@ -26,6 +26,7 @@ _(o Professor Claude atualiza este bloco no fim de TODA sessão, mesmo no meio d
 | 00.02 | 2026-12-19 | Windows | ✅ 4/4 | 3 ✅ (P1 após dica) | 0 | 🟢🟡 | 175 |
 | 00.03 | 2026-12-19 | Windows | ✅ 3/3 | P1/P2 parciais, P3 com dica | 3 | 🟢🟡🔴 | 250 |
 | 00.04 | 2026-12-21 | Mac | ✅ 3/3 | P1 ✅, P2 ❌, P3 ✅ | 4 | 🟢 (🟡 escrito pelo professor a pedido) | 100 |
+| 00.05 | 2026-12-27 | Mac | ✅ 2/2 | P1 parcial, P2 parcial, P3 ✅ | 3 | - | 100 |
 
 ## Pilha de revisão
 _(perguntas que você errou voltam aqui e aparecem nos aquecimentos)_
@@ -37,7 +38,12 @@ _(perguntas que você errou voltam aqui e aparecem nos aquecimentos)_
 - (00.03) Escreva de cabeça um `--query` que pega o `Arn` do `get-caller-identity` (→ `--query Arn --output text`).
 - (00.04) Para que serve o `--debug`? → mostra a requisição/resposta **HTTP** completa (endpoint, operação no body, header `Authorization` com a assinatura, status). Serve para investigar o que de fato foi para a rede; não é para achar erro de digitação.
 - (00.04) Como se chama a assinatura `AWS4-HMAC-SHA256`? → **SigV4** (Signature Version 4). Precisou de 3 dicas.
-- (00.04) `ParameterNotFound` é um HTTP 404? → não, é **400**; na AWS quem diz o que houve é o **código do erro** (no Java, o tipo da exception), não o status.
+- (00.04) `ParameterNotFound` é um HTTP 404? → não, é **400**; na AWS quem diz o que houve é o **código do erro** (no Java, o tipo da exception), não o status. (Perguntada 3x no aquecimento da 00.05 e não respondida: começar a próxima por ela.)
+- (00.05) Quem roda o `@Min/@Max` do record? → o **`@Valid`** (dispara a Bean Validation). O `@RequestBody` só desserializa o JSON. Errou 2x antes do conceito.
+- (00.05) Quem sobe o Postgres? → app: `spring-boot-docker-compose` lê o `compose.yaml`; **testes: Testcontainers**. Pulou a parte dos testes.
+- (00.05) 400 vs 409: 400 = requisição **inválida** (o cliente errou); 409 = requisição válida que **conflita com o estado atual** (esgotado / lock otimista).
+- (00.05) Por que uma property no `pom.xml` troca a versão do `commons-codec`? → o parent do Spring Boot (BOM `spring-boot-dependencies`) gerencia versões por properties; sobrescrever no seu pom vence.
+- (00.05) A 11ª compra com pool de 10 conexões → **espera na fila da Hikari**; passou de 30 s, timeout. Pool reaproveita conexão, não abre/fecha.
 
 ## Badges
 _(ainda nenhuma)_
@@ -50,3 +56,4 @@ _(o Professor Claude anota aqui como você aprende melhor: ritmo, onde trava, o 
 - 2026-12-19 (00.03): sessão longa (3 aulas, passou dos 30 min planejados). Faz os comandos rápido, mas responde o "o quê" e esquece o "porquê" — cobrar a motivação. Com JMESPath precisou de esqueleto com lacunas (degrau 4); ainda não generaliza sozinho (não ligou `--query Account` → `--query Arn`). Revisar JMESPath no aquecimento da 00.04.
 - 2026-12-21 (00.04, 1ª sessão no Mac): setup do Mac feito (AWS CLI via brew, imagem do emulador construída; este Mac **não** tem `~/.aws/`). Previsões rápidas e certas (classifica 🖥️/☁️ bem, ligou `--overwrite` à 00.02 sozinho). Continua respondendo em fragmentos e pulando itens de perguntas com várias partes: cobrar item por item. Pediu para o professor escrever a colinha (`meus-erros.md`): escrito a pedido, com o 🟡 sem XP. Na próxima, pedir que ele complete a colinha com as próprias palavras. Recusou rodar o comando "sem credenciais" no Mac de trabalho, por cautela: ótimo instinto, elogiado.
 - ✅ Manutenção do curso feita em 2026-12-21 (achado na 00.04): (a) o `aula.md` da 00.04 manda abrir terminal sem `ambiente.sh`, o que contraria a regra do CLAUDE.md; trocar pela versão segura `AWS_SHARED_CREDENTIALS_FILE= aws sts get-caller-identity`. (b) O AWS CLI 2.44 mostra erros locais como `An error occurred (ParamValidation)`, com parênteses; a resposta da P1 no `professor.md` ("nenhum código entre parênteses") ficou desatualizada: a pista certa é ter ou não `when calling the X operation`.
+- 2026-12-27 (00.05, Mac): rodou a app e os testes pelo IntelliJ em vez do `./mvnw`; o verificar pegou a diferença (commons-codec bloqueado pelo JFrog só no Maven do terminal) e ele corrigiu o `pom.xml` sozinho, sem pedir dica. Mas não explicou o porquê, e a explicação veio vaga ("variáveis de ambiente"). Ignorou o aquecimento 3x e pulou partes de perguntas compostas (P1: "nos testes"). Responde o "o quê"; o "porquê" só sai com perguntas de previsão ("o que acontece com a 11ª requisição?"). Isso funcionou melhor que pedir "explique". Errou o papel do `@Valid` 2x: Spring "mágico" é um ponto cego, então vale ponte explícita nas aulas de SDK/beans (00.06/00.07).
