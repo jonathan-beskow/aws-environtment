@@ -1,6 +1,6 @@
 # 02.06 · Versionamento: o banner apagado sem querer
 
-> ⏱️ ~20 min · 🎯 Ligar o versionamento, entender o delete marker e recuperar um arquivo apagado (e uma versão antiga)
+> ⏱️ ~28 min (≈6 de leitura + ≈22 de prática) · 🎯 Ligar o versionamento, entender o delete marker e recuperar um arquivo apagado (e uma versão antiga)
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 02.06`. Confira a conta: `aws sts get-caller-identity --query Account --output text` tem que dar `000000000000` (o primeiro comando da aula **apaga** um arquivo).
 
@@ -9,6 +9,55 @@
 > **BORA-22** · de: Dona Cida (em pânico 😭)
 >
 > "APAGARAM O BANNER DO ROCK IN BORA!!! Tá bom, fui eu. Estava 'faxinando' o bucket e agora o app mostra imagem quebrada. Tem lixeira? Ctrl+Z? Reza braba? Qualquer coisa??"
+
+## 📖 Base teórica
+
+### O problema
+Por padrão, um bucket guarda **uma** versão por chave: gravar de novo **sobrescreve**, e `rm` apaga os bytes. Não existe lixeira. O versionamento muda o modelo: cada chave passa a guardar uma **pilha** de versões.
+
+☕ **Ponte Java:** sem versionamento, o bucket é um `Map<String, byte[]>`, e o `put` sobrescreve. Com versionamento, vira um `Map<String, Deque<Versao>>`, e o `get` normal faz um `peek()` na mais recente.
+
+### Os 3 estados do bucket
+| Estado | Upload na mesma chave | `rm` (sem dizer a versão) |
+|---|---|---|
+| Nunca ligado (o padrão) | sobrescreve | apaga de vez |
+| `Enabled` | empilha uma versão nova, com `VersionId` próprio | empilha um **delete marker** |
+| `Suspended` | grava com `VersionId` `null`, substituindo a `null` anterior | empilha um delete marker `null` |
+
+Depois de ligado, **nunca volta** a "nunca ligado": a API só aceita `Enabled` e `Suspended`. Suspender não apaga as versões que já existem (nem a fatura delas).
+
+### Como funciona por baixo
+1. Cada `PUT` empilha uma versão, que vira a **atual** (`IsLatest`). As anteriores viram **não atuais** (*noncurrent*), intactas.
+2. `GET` sem `versionId` devolve a atual; com `versionId`, devolve aquela versão, mesmo antiga.
+3. `DELETE` **sem** `versionId` não apaga byte nenhum: empilha um **delete marker**, uma "versão" vazia que quer dizer "apagado". Como ele fica no topo, `GET` e `HEAD` dão **404** e o `ls` esconde a chave.
+4. `DELETE` **com** `versionId` remove **aquela** versão de verdade. Se ela for o marker, a de baixo volta a ser a atual ("desapaga"). Se for uma versão com conteúdo, é **definitivo**, e por isso exige uma permissão IAM separada da do `DELETE` normal.
+5. Objeto que já existia antes de ligar fica com `VersionId` `null`. Ligar não é retroativo: o que foi apagado antes, se foi.
+
+Exemplo: a chave `contratos/artista.pdf`, num bucket versionado, recebeu 2 uploads e depois um `rm`. A pilha fica assim:
+
+| Posição | `VersionId` | O que é | `IsLatest` |
+|---|---|---|---|
+| topo | `3Qw9...` | delete marker (o `rm`) | `true` |
+| meio | `bT41...` | 2º upload, com conteúdo | `false` |
+| base | `Zp0c...` | 1º upload, com conteúdo | `false` |
+
+### Vocabulário
+| Termo | O que é | Não confunda com |
+|---|---|---|
+| `VersionId` | ID opaco de cada versão, gerado pelo S3 | número sequencial (`v1`, `v2`): não é |
+| `IsLatest` | marca o topo da pilha | "a última com conteúdo": pode ser um marker |
+| Delete marker | versão vazia que esconde a chave | apagar bytes: eles continuam lá, e pagando |
+| Noncurrent | toda versão que não está no topo | versão apagada |
+
+### Por que não é backup
+As versões moram no **mesmo bucket**, na mesma conta e região, sob as mesmas permissões. Quem pode apagar versões (ou uma credencial roubada que pode) leva o histórico junto; quem apaga o bucket leva tudo; uma regra de lifecycle (02.07) pode expirar as antigas. Backup de verdade é uma **cópia em outro lugar** (outra conta, outra região) ou um cofre com retenção que nem o admin apaga. Versionamento é o **Ctrl+Z** contra o erro do dia a dia.
+
+### O que costuma dar errado
+- "Sumiu" depois de um `rm` com versionamento ligado → olhe a **pilha** (`list-object-versions`), não o `ls`: o `ls` só mostra o topo.
+- Erro de argumento no `--version-id` → a variável do terminal que deveria guardar o ID ficou vazia (terminal novo, ou a consulta não achou nada).
+- Apagou a versão errada com `--version-id` → não tem Ctrl+Z do Ctrl+Z: confira **qual** ID você está passando antes de rodar.
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -47,9 +96,7 @@ aws s3api list-object-versions --bucket bora-banners --prefix publico/rock-in-bo
   --query "Versions[].[VersionId,IsLatest,LastModified]" --output table
 ```
 
-> ✋ **Checkpoint:** quantas versões? Qual é a atual (`IsLatest`)? Mesma chave, dois arquivos guardados.
-
-☕ **Ponte Java:** sem versionamento, o bucket é um `Map.put` que sobrescreve. Com versionamento, cada chave vira uma **lista** de versões, e o `get` normal devolve a mais recente. Parece o `@Audited` do Hibernate Envers: toda mudança gera uma revisão.
+> ✋ **Checkpoint:** quantas versões? Qual é a atual (`IsLatest`)? Mesma chave, dois arquivos guardados: a pilha do `Deque` da Base teórica, ao vivo.
 
 **5. O acidente, agora com rede:**
 
@@ -61,9 +108,11 @@ aws s3api list-object-versions --bucket bora-banners --prefix publico/rock-in-bo
 
 Leia o JSON cru: ache a lista `Versions` e a lista `DeleteMarkers`. Quantos itens tem cada uma, e qual item está com `IsLatest: true`?
 
-O `ls` diz que sumiu, mas as duas versões continuam lá. O `rm` só colocou por cima um **delete marker**: uma "versão" vazia que significa "este arquivo foi apagado". Como ele é o `IsLatest`, quem pede o arquivo recebe 404.
+O `ls` diz que sumiu, mas as duas versões continuam lá, embaixo do delete marker (visto na Base teórica). Confirme o 404 que o app da Dona Cida está recebendo (o `head-object` da 02.02):
 
-☕ É o **soft delete** que você já fez em JPA (`deleted = true` + `@SQLRestriction`): a linha continua no banco, só some das consultas normais.
+```bash
+aws s3api head-object --bucket bora-banners --key publico/rock-in-bora.svg
+```
 
 **6. Desfaça: apague o marcador** (apagar o "apagado").
 
@@ -124,9 +173,9 @@ bash scripts/verificar.sh 02.06
 
 ## 🧠 3 perguntas
 
-1. `aws s3 rm` **com** e **sem** versionamento: o que acontece com os bytes em cada caso, e como você desfaz o primeiro?
-2. **Versionamento não é backup.** Descreva um jeito de perder o banner **mesmo** com o versionamento ligado.
-3. Por que o Rafa não consegue "desligar" o versionamento, e qual é o problema de custo que ele tem razão em levantar?
+1. Na faxina de sexta, a Dona Cida roda `aws s3 rm s3://bora-banners/publico/ --recursive` (50 arquivos, versionamento ligado). Preveja: quantos bytes saem do S3, o que o app mostra, e qual é o plano para desfazer os 50 (em palavras, sem comando exato)?
+2. O time de dados quer usar o versionamento do `bora-banners` como "backup" para o pior dia: a chave do **admin** da conta vazou. Preveja: as versões salvam a BoraShow nesse dia? Por quê, e onde uma cópia de verdade deveria morar?
+3. O designer reenvia o banner de 5 MB a cada ajuste: 20 vezes por dia, durante 30 dias. Quanto o S3 guarda dessa chave no fim do mês? E se o Rafa **suspender** o versionamento no dia 31 para "zerar a conta", o que acontece com o que já está guardado e com os próximos uploads?
 
 ## 📦 Commit
 

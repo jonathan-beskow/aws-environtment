@@ -1,6 +1,6 @@
 # 02.02 · Prefixos, listagem e metadados
 
-> ⏱️ ~20 min · 🎯 Entender que "pasta" no S3 é só um pedaço do nome, e controlar o Content-Type e os metadados de um objeto
+> ⏱️ ~30 min (≈6 de leitura + ≈24 de prática) · 🎯 Entender que "pasta" no S3 é só um pedaço do nome, e controlar o Content-Type e os metadados de um objeto
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 02.02`. Confira a conta: `aws sts get-caller-identity --query Account --output text` tem que dar `000000000000`.
 
@@ -11,6 +11,44 @@
 > "Chegou a arte do **Rock in Bora**! 🎸 Duas coisas:
 > 1. No S3 eu vejo as pastas `publico` e `rascunhos`, mas o Rafa jura que **pasta não existe** no S3. Quem tá certo?
 > 2. Da última vez que o estagiário subiu um banner, eu abri o link e o navegador **baixou** um arquivo esquisito em vez de **mostrar** a imagem. Dessa vez, sem vexame!"
+
+## 📖 Base teórica
+
+### O problema
+O console desenha pastinhas, o `s3 ls` mostra `PRE`, e o Rafa jura que pasta não existe. E o navegador decide entre **mostrar** e **baixar** por algo que não está nos bytes do arquivo. Os dois mistérios têm a mesma raiz: no S3, o que parece estrutura é **texto** (a chave) e **cabeçalho** (os metadados).
+
+### Como a listagem funciona por baixo
+O bucket é um índice **plano** de chaves, em ordem alfabética (binária, UTF-8). A chamada `ListObjectsV2` percorre esse índice:
+
+1. **`Prefix`**: devolve só as chaves que começam com aquele texto. É comparação de `String`, não navegação.
+2. **`Delimiter`** (quase sempre `/`): de cada chave, olha o trecho **depois do prefixo até o próximo delimitador**. Chaves que compartilham esse trecho viram **uma** entrada em `CommonPrefixes` e não aparecem em `Contents`. É isso que o console e o `s3 ls` desenham como pasta.
+3. **`MaxKeys`**: no máximo **1.000** itens por resposta (`Contents` + `CommonPrefixes`). Se sobrou, vem `IsTruncated: true` e um `NextContinuationToken`.
+4. A próxima página é **outra requisição**, com `ContinuationToken=<token>`, até `IsTruncated` ser `false`.
+
+O CLI faz o passo 4 sozinho: `aws s3 ls` e `aws s3api list-objects-v2` **paginam por você** e juntam tudo. No SDK Java, ou você usa o *paginator* (`listObjectsV2Paginator`), ou faz o laço do token. Quem esquece disso vê "só 1.000 arquivos" em produção.
+
+☕ **Ponte Java:** parece o `Pageable` do Spring Data, mas por **cursor** (o token), não por número de página: não dá para pular direto para a página 7.
+
+### Metadados: de sistema × de usuário
+| | De sistema | De usuário |
+|---|---|---|
+| Exemplos | `Content-Type`, `Content-Length`, `ETag`, `Last-Modified` | `x-amz-meta-evento` |
+| Quem define | o S3 (tamanho, data, ETag) ou você no upload (Content-Type) | só você, no upload |
+| No download | cabeçalhos HTTP padrão: o navegador **obedece** | cabeçalhos `x-amz-meta-*`: o navegador ignora; servem ao seu código |
+
+- **Content-Type:** o S3 não olha o conteúdo para descobrir o tipo. Ele grava o que o upload mandou e repete em todo download.
+- **ETag:** uma impressão digital do conteúdo; num upload simples (sem criptografia KMS), é o MD5 dos bytes (multipart muda a regra). Mudou o conteúdo, mudou o ETag. Pense num `hashCode()` usado para cache.
+- **Imutáveis:** metadado é gravado **junto** com o objeto. Não existe "editar metadado": mudar = gravar o objeto de novo na mesma chave. O jeito barato é **copiar o objeto sobre ele mesmo**, dentro do S3, sem os bytes passarem pela sua máquina.
+- Metadados de usuário somam no máximo 2 KB, e o S3 **não pesquisa** por eles.
+
+### O que costuma dar errado
+| Sintoma | Causa |
+|---|---|
+| navegador **baixa** em vez de mostrar | Content-Type gravado errado (ou não informado) no upload |
+| código Java "perdeu" arquivos: só vêm 1.000 | listagem sem paginação |
+| `--prefix` não acha nada | prefixo é texto exato: maiúscula, `/` no começo (`/publico`) ou acento contam |
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## 📂 Parte 1: as "pastas"
 
@@ -29,13 +67,7 @@ aws s3api list-objects-v2 --bucket bora-banners --query "Contents[].Key"
 
 > ✋ Quantos objetos tem o bucket? Aparece algum objeto chamado `publico/` ou `rascunhos/`?
 
-O bucket é **plano**: só existem chaves, e a chave `publico/banner-rock.txt` é uma `String` que por acaso tem uma `/` no meio. Não existe `mkdir` no S3.
-
-☕ **Ponte Java:** lembra do `Map<String, byte[]>`? Ninguém cria pasta num `Map`. Você só faz `put("publico/banner-rock.txt", bytes)`. E "listar uma pasta" é filtrar as chaves por começo:
-
-```java
-mapa.keySet().stream().filter(k -> k.startsWith("publico/"))
-```
+O bucket é plano (visto na Base teórica): `publico/banner-rock.txt` é uma `String` com `/` no meio, e "listar uma pasta" é um `mapa.keySet().stream().filter(k -> k.startsWith("publico/"))`.
 
 **2. O `--prefix` é exatamente esse `startsWith`.** Preveja o resultado **antes** de rodar (repare: `publ`, pela metade):
 
@@ -52,6 +84,8 @@ aws s3api list-objects-v2 --bucket bora-banners --delimiter / --query "CommonPre
 ```
 
 A "pasta" é calculada **na hora da listagem**. O console da AWS e o `aws s3 ls` fazem exatamente isso para desenhar pastinhas para você.
+
+Quer ver o mecanismo inteiro? Rode o mesmo comando **sem** o `--query`: com o `--delimiter`, nenhuma chave com `/` aparece em `Contents`; cada "pasta" vira uma entrada só em `CommonPrefixes`.
 
 ## 🏷️ Parte 2: o banner e o Content-Type
 
@@ -88,9 +122,7 @@ aws s3api head-object --bucket bora-banners --key publico/rock-in-bora.svg
 
 > ✋ Qual é o `ContentType`? Na 02.01 o `index.html` ganhou `text/html` sozinho. Por que aqui não?
 
-O S3 guarda o Content-Type **no momento do upload** e o devolve como cabeçalho HTTP em **todo** download. O navegador obedece: `binary/octet-stream` quer dizer "são bytes quaisquer, salve no disco". Para **mostrar** um SVG, o cabeçalho tem que dizer `image/svg+xml`. Eis o vexame da Dona Cida.
-
-☕ **Ponte Java:** no Spring você escolhe o tipo **em cada resposta** (`ResponseEntity.ok().contentType(...)`). No S3 você escolhe **uma vez, no upload**, e ele repete aquilo para sempre.
+O tipo gravado no upload volta como cabeçalho em todo download (visto na Base teórica), e `binary/octet-stream` diz ao navegador "salve no disco": eis o vexame da Dona Cida.
 
 **6. Suba de novo, agora dizendo o tipo e com uma etiqueta (metadado) do evento:**
 
@@ -102,7 +134,7 @@ aws s3api head-object --bucket bora-banners --key publico/rock-in-bora.svg
 
 O `aws s3 cp` até adivinharia `image/svg+xml` pela extensão, mas **tipo importante a gente diz, não deixa adivinhar.**
 
-Os metadados aparecem em `Metadata` e viajam como cabeçalhos `x-amz-meta-evento` em todo download. Atenção: o S3 **não pesquisa** por metadado (não existe "liste tudo com `evento=rock-in-bora`"). Para achar coisas, o que vale é o **prefixo** da chave.
+O metadado aparece em `Metadata` e viaja como `x-amz-meta-evento` (de usuário, visto na Base teórica).
 
 ## ✏️ Parte 3: mudar metadado sem reenviar
 
@@ -142,7 +174,7 @@ bash scripts/verificar.sh 02.02
 ## 🧠 3 perguntas
 
 1. Se pasta não existe no S3, por que a "pasta" `rascunhos/` **sumiria** da listagem se alguém apagasse o único arquivo dela? (Só pense, não apague!)
-2. Por que o navegador **baixou** o banner do estagiário em vez de mostrar? Onde fica guardada essa informação?
+2. O Rafa quer que o PDF do ingresso seja **baixado**, não aberto no navegador. Ele sobe com `--content-type application/pdf --metadata disposicao=attachment`. O navegador baixa ou abre o PDF?
 3. Você precisa trocar um metadado de um banner de 2 GB. Precisa baixar e subir de novo? E o que acontece com o Content-Type se você esquecer dele no `REPLACE`?
 
 ## 📦 Commit

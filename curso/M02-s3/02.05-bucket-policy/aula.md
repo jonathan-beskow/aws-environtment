@@ -1,6 +1,6 @@
 # 02.05 · Block Public Access e bucket policy
 
-> ⏱️ ~20 min · 🎯 Colocar a regra de segurança no próprio bucket (resource-based policy) e ver o Block Public Access barrar um bucket público
+> ⏱️ ~30 min (≈7 de leitura + ≈23 de prática) · 🎯 Colocar a regra de segurança no próprio bucket (resource-based policy) e ver o Block Public Access barrar um bucket público
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 02.05`. Confira a conta: `aws sts get-caller-identity --query Account --output text` tem que dar `000000000000`.
 
@@ -12,24 +12,49 @@
 >
 > **PS da Dona Cida:** "E já que está mexendo aí, deixa a pasta `publico/` aberta pra todo mundo? Seria tão prático! 🙏"
 
-## 🧭 Dois lugares para escrever permissão
+## 📖 Base teórica
 
+### O problema
+Até aqui, toda permissão morou **na identidade**: no usuário, no grupo, na role. Mas quem mexe na role amanhã pode alargá-la sem perceber. O Rafa quer uma regra que mora **no recurso** e vale para quem chegar nele, com a policy que tiver.
+
+### Dois lugares para escrever permissão
 | | Identity-based (o M01 inteiro) | Resource-based (hoje) |
 |---|---|---|
-| Onde mora | no usuário, grupo ou role | no **recurso** (bucket, fila, role...) |
+| Onde mora | no usuário, grupo ou role | no **recurso** (bucket, fila, chave KMS, role...) |
 | Pergunta que responde | "o que **eu** posso fazer?" | "**quem** pode mexer **em mim**?" |
 | Tem `Principal`? | não: o principal é quem carrega a policy | **sim, obrigatório** |
 | Exemplo | `produtores-leitura` | a **bucket policy** do `bora-banners` |
 
-> ✋ **Relâmpago:** você já escreveu uma resource-based no M01, sem saber. Qual policy sua tinha `Principal`? E qual era o "recurso" dela?
+O `Principal` diz **de quem** é a requisição que a regra pega: uma conta, um usuário, uma role, um serviço da AWS, ou `"*"` (todo mundo, inclusive anônimo). É sempre **quem faz** a requisição (o anônimo não assina nada).
 
-Na hora de decidir, a AWS junta as duas, e a regra da 01.04 continua valendo: **Deny explícito, venha de onde vier, vence.**
+🎸 **Na língua da BoraShow:** identity-based é o **crachá** ("entro nas salas A e B"). Resource-based é a **lista colada na porta** ("o crachá da app NÃO entra aqui"). O segurança confere os dois.
 
-☕ **Ponte Java:** identity-based são as **authorities** do `Authentication` (o que o `@PreAuthorize("hasAuthority(...)")` confere). Resource-based é o **Spring Security ACL**: cada objeto tem a própria lista (`acl_entry`), com o `sid` (o `Principal`) e se a linha concede ou nega (`granting = false` é o nosso Deny).
+### Como a AWS junta as duas
+A cada requisição, o S3 avalia **juntas** as policies da identidade e a do bucket, com a regra da 01.04: um `Deny` que casa, venha de onde vier, vence; sem `Deny`, precisa de um `Allow`. A parte nova é **onde** o `Allow` pode estar:
+- **Mesma conta:** um `Allow` em **qualquer** lado basta (só na role, ou só na bucket policy).
+- **Contas diferentes:** precisa de `Allow` dos **dois** lados: a conta do bucket deixa entrar (bucket policy) **e** a conta de quem chega deixa sair (policy de identidade).
 
-🎸 **Na língua da BoraShow:** identity-based é o **crachá** ("entro nas salas A e B"). Resource-based é a **lista colada na porta** ("o crachá da app NÃO entra aqui"). O segurança confere os dois, e um "NÃO" em qualquer um barra.
+### `Condition`: o `if` do statement
+O `Condition` compara uma **chave de contexto** da requisição com um valor. A de hoje: `"StringLike": { "s3:prefix": "rascunhos/*" }`. O `s3:prefix` é o `--prefix` que o pedido de listagem **mandou** (02.02), não o que vem na resposta. Se a requisição nem traz a chave, um operador como `StringLike` não casa.
 
-> ✋ **Pare e pense:** a policy da role diz `Allow s3:GetObject` em `bora-banners/*`. Se a bucket policy disser `Deny s3:GetObject` em `bora-banners/rascunhos/*` para essa role, quem ganha? Por quê?
+### Block Public Access: a trava acima das policies
+- `BlockPublicPolicy`: recusa **gravar** uma bucket policy pública (a que interessa hoje). "Pública" = dá acesso a `"*"` sem um `Condition` que restrinja.
+- As outras 3 (`BlockPublicAcls`, `IgnorePublicAcls`, `RestrictPublicBuckets`) tratam as ACLs (o jeito antigo de abrir arquivo) e as policies públicas que já existam. Elas existem na **conta** e em cada **bucket**, e vale a mais restritiva. Desde 2023, todo bucket nasce com as 4 ligadas.
+
+### Vocabulário
+| Termo | O que é | Não confunda com |
+|---|---|---|
+| Bucket policy | a resource-based do S3: uma por bucket, em JSON | ACL: o mecanismo antigo, objeto a objeto |
+| `Principal` | **de quem** é a requisição | `Resource`: **em que** ela mexe |
+| Chave de contexto | dado da **requisição** (`s3:prefix`, `aws:SourceIp`...) | dado da resposta ou do objeto |
+| Block Public Access | uma trava que recusa o "público" | uma policy: ele não dá permissão a ninguém |
+
+### O que costuma dar errado
+- `MalformedPolicy` citando o `Principal` → ou faltou o campo (statement copiado de uma identity-based), ou o valor não é algo que **faz** requisições (ARN com erro, ou um tipo de identidade que não pode ser `Principal`).
+- `MalformedPolicy` citando `Action` × `Resource` → a ação não combina com o tipo de ARN (ação de **bucket** com ARN de **objeto**, ou o contrário; lembra da 01.03?).
+- `AccessDenied` → a mensagem termina dizendo **que tipo de policy** decidiu. Leia sempre o final antes de mexer em qualquer coisa.
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -61,7 +86,7 @@ app aws s3 cp s3://bora-banners/rascunhos/lineup-secreto.txt -
 aws s3api get-public-access-block --bucket bora-banners
 ```
 
-Quatro travas, todas `true`: duas barram ACLs públicas (o jeito antigo de abrir arquivo), duas barram bucket policies públicas. Desde 2023, todo bucket novo nasce assim.
+Quatro travas, todas `true`: as 4 da Base teórica. Repare que esta é a configuração **do bucket**; a da conta fica num lugar à parte, e vale a mais restritiva das duas.
 
 ## 💥 Quebre de propósito: o pedido da Dona Cida
 
@@ -193,7 +218,7 @@ bash scripts/verificar.sh 02.05
 ## 🧠 3 perguntas
 
 1. O Rafa quis a regra **no bucket**, e não só na policy da role. Que ameaça a bucket policy segura que a policy da role não segura? E por que ela **precisa** de `Principal`?
-2. A role tem `Allow s3:GetObject` em `bora-banners/*` e a bucket policy tem `Deny` em `rascunhos/*` para ela. O que acontece no `GetObject` do line-up, e qual regra explica?
+2. A Dona Cida fechou parceria com uma agência de marketing, que tem a **própria conta AWS**. O Rafa acrescenta à bucket policy um `Allow s3:GetObject` em `publico/*` para a role da agência e avisa: "pronto, liberado". Preveja: a agência consegue ler? Se não, o que falta, e **quem** (BoraShow ou agência) tem que fazer?
 3. O Block Public Access recusou a policy da Dona Cida. Por que isso protege a BoraShow, e como ela mostra banners ao público **sem** bucket aberto?
 
 ## 📦 Commit

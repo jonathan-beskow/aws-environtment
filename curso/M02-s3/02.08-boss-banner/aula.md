@@ -1,6 +1,6 @@
 # 02.08 · 🐉 Boss: banner ponta a ponta com a role mínima
 
-> ⏱️ ~32 min · 🎯 Deixar a app com **só** a permissão que ela usa, provar com o simulador e com a app rodando, e sobreviver a um ataque
+> ⏱️ ~40 min (≈5 de leitura + ≈35 de prática) · 🎯 Deixar a app com **só** a permissão que ela usa, provar com o simulador e com a app rodando, e sobreviver a um ataque
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 02.08`. Confira a conta: `aws sts get-caller-identity --query Account --output text` tem que dar `000000000000`. Docker ligado (a app sobe o Postgres). Você vai usar **dois terminais**.
 
@@ -11,6 +11,37 @@
 > "Fiz a auditoria da `borashow-app`. Ela pode ler e escrever no bucket `bora-banners` **inteiro**. Se alguém achar um bug na app, escreve em `rascunhos/`, troca o banner principal do site... Quero o mínimo: **ler** o que é público e **escrever só** banner de evento. Mais nada."
 
 > 🚨 **Alerta do monitoramento:** o **Cambista Robô** está fazendo varredura na BoraShow. Ele adora credencial com permissão sobrando. Corra.
+
+## 📖 Base teórica: revisão em camadas
+
+### O problema
+Cada aula do módulo pôs **uma** tranca. Elas não competem entre si: cada uma segura um tipo de falha que as outras deixam passar. Isso tem nome: **defesa em profundidade**. Hoje você aperta a tranca mais fraca (a policy da role) e prova que as outras continuam de pé.
+
+### As camadas
+| Camada | A pergunta que ela responde | Onde viu |
+|---|---|---|
+| Identidade da app (role + STS) | "quem é você, e até quando vale o crachá?" | 01.05, 01.06 |
+| Policy da role (identity-based) | "o que você pode fazer, no máximo?" | 01.07 e hoje |
+| Bucket policy + Block Public Access | "o que é proibido **aqui**, mexam como quiserem na role?" | 02.05 |
+| Presigned URL | "quem, **sem** credencial, lê isto, e até quando?" | 02.04 |
+| Versionamento + lifecycle | "e se quem pode fizer besteira? E quanto custa lembrar?" | 02.06, 02.07 |
+
+### O caminho de uma requisição
+Quando o navegador de um fã baixa o banner pela URL temporária, o S3 faz, nesta ordem:
+1. **Quem assinou, e vale?** Lê o `X-Amz-Credential` (o crachá da `borashow-app`), recalcula a assinatura e confere o prazo. Falhou → `SignatureDoesNotMatch` ou `Request has expired`.
+2. **Algum Deny casou?** Bucket policy ou policy da role: `Deny` explícito em qualquer uma vence (se o Deny for da bucket policy: `explicit deny in a resource-based policy`).
+3. **Algum Allow casou?** Senão, `implicitDeny` → `no identity-based policy allows`.
+4. **A chave existe na versão atual?** Se o topo da pilha é um delete marker, o arquivo "não existe" para quem pede sem `versionId` (e quem não tem `s3:ListBucket` recebe 403, não 404: o S3 não confirma o que não existe).
+
+E o Block Public Access fica **antes** de tudo isso: impede que uma policy pública chegue a existir (ou a valer), então "todo mundo" nunca vira resposta no passo 3.
+
+### Menor privilégio na prática
+- Parta do **uso real** (endpoint → ação → chave), não de "o que pode ser útil um dia".
+- O `Resource` corta por **prefixo**: o formato das suas chaves decide o quão fina a policy pode ser.
+- Policy gerenciada muda por **versão** (até 5): a anexação à role não muda, e o rollback é um comando.
+- Prove com o simulador, lembrando que ele só vê as policies **da identidade**, a menos que você entregue a bucket policy (02.05).
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## 🔍 Fase 1: a revisão (4 min)
 

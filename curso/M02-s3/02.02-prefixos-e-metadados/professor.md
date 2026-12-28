@@ -1,12 +1,28 @@
 # 02.02 · Notas do professor
 
+## 📖 Leitura (antes da mão na massa)
+
+**O que o aluno precisa tirar da leitura:**
+- O bucket é um índice **plano** de chaves; `Prefix` é `startsWith` e `Delimiter` agrupa o trecho até a próxima `/` em `CommonPrefixes`. A "pasta" é calculada na listagem.
+- `ListObjectsV2` devolve no máximo **1.000** itens por chamada; o resto vem por **continuation token**. O CLI pagina sozinho; o código Java precisa de paginator ou laço.
+- Metadados de **sistema** (Content-Type, ETag...) viram cabeçalhos que o navegador obedece; de **usuário** viram `x-amz-meta-*`. Todos são gravados com o objeto e **não se editam**: mudar = gravar de novo (copiar sobre si mesmo).
+
+**Pergunta 1 (previsão):** "O bucket tem 2.500 objetos em `ingressos/`. Seu código Java faz **uma** chamada `listObjectsV2` com esse prefixo. Quantas chaves voltam?"
+- Esperado: **1.000** (o máximo por resposta). O resto exige outra chamada com o `nextContinuationToken` (ou o `listObjectsV2Paginator`).
+- Erro provável: "2.500", porque no CLI sempre veio tudo. Cobre o porquê: quem juntou as páginas foi o CLI, não o S3.
+
+**Pergunta 2 (previsão):** "Chaves: `publico/a.svg`, `publico/2027/b.svg`, `rascunhos/c.txt`. Com `--prefix publico/ --delimiter /`, o que vem em `CommonPrefixes`?"
+- Esperado: só `publico/2027/`. (Em `Contents` fica `publico/a.svg`; o `rascunhos/c.txt` nem entra, porque não casa o prefixo.)
+- Erro provável: pôr `publico/2027/b.svg` em `Contents`, ou listar `publico/` como CommonPrefix. Degrau: "depois de tirar o prefixo `publico/`, onde fica a próxima `/` em cada chave?".
+
+
 Os **porquês** desta aula: (1) o S3 é um mapa plano de chaves; pasta é ilusão de listagem; (2) o Content-Type é gravado no upload e repetido em todo download, e é ele que decide se o navegador mostra ou baixa; (3) metadado não se edita: só reenviando ou copiando sobre si mesmo, e o `REPLACE` troca **tudo**.
 
 ## Respostas
 
 - **Checkpoint do passo 1:** com o estado do `restaurar.sh`, 2 objetos: `publico/banner-rock.txt` e `rascunhos/lineup-secreto.txt` (o aluno pode ter outros, ex.: `app/banner-novo.txt` da 01.05). Nenhum objeto chamado `publico/` ou `rascunhos/`.
 - **Checkpoint do passo 2:** funciona com `publ`: devolve tudo que começa com `publ`. Prova que é comparação de texto (`startsWith`), não navegação de pasta.
-- **Passo 3:** `["publico/", "rascunhos/"]`. (A pergunta "e se apagar o único arquivo de `rascunhos/`?" ficou para a P1. Não deixe o aluno apagar: as aulas 02.05 e seguintes usam o line-up secreto.)
+- **Passo 3:** `["publico/", "rascunhos/"]`. Na linha de observação logo depois (mesmo comando sem `--query`): só `CommonPrefixes`, sem `Contents`, se todas as chaves do bucket tiverem `/` (estado do `restaurar.sh`); se o aluno tiver algum objeto na raiz, ele aparece em `Contents`. Os outros campos da resposta (`KeyCount`, `Delimiter`...) não são o foco. (A pergunta "e se apagar o único arquivo de `rascunhos/`?" ficou para a P1. Não deixe o aluno apagar: as aulas 02.05 e seguintes usam o line-up secreto.)
 - **Checkpoint do passo 5:** `binary/octet-stream`. Na 02.01 foi o `aws s3 cp` (alto nível) que adivinhou pela extensão; o `s3api put-object` é 1:1 com a API e só manda o que você mandou. Sem tipo, o S3 grava o padrão `binary/octet-stream`.
 - **Passo 6:** `head-object` mostra `"ContentType": "image/svg+xml"` e `"Metadata": {"evento": "rock-in-bora"}`. Metadado vira cabeçalho `x-amz-meta-evento` (o S3 guarda o nome em minúsculas: `--metadata Evento=X` vira `evento`).
 - **Passo 7:** `InvalidRequest ... This copy request is illegal because it is trying to copy an object to itself without changing the object's metadata, storage class, website redirect location or encryption attributes.` O `--metadata` é **ignorado** com a diretiva padrão `COPY`, então a cópia não muda nada, e copiar sobre si mesmo sem mudança é proibido. Boa hora para praticar a leitura de erro da 00.04: a mensagem já lista o que precisaria mudar.
@@ -37,7 +53,7 @@ Os **porquês** desta aula: (1) o S3 é um mapa plano de chaves; pasta é ilusã
   ```
   O `s3 ls` mostra `PRE eventos/`; o `list-objects-v2` revela um **objeto de 0 bytes** cuja chave termina em `/`. O botão "Criar pasta" do console cria exatamente isso: um objeto vazio para a pasta aparecer antes de ter arquivos. Se sobrar, não atrapalha a 02.03.
 - **P1:** some, porque a "pasta" nunca foi guardada: é um **prefixo** comum das chaves, calculado na hora da listagem. O `s3 ls` (e o console) pede `--delimiter /` e o S3 agrupa as chaves até a próxima `/` em `CommonPrefixes`. Sem nenhuma chave começando com `rascunhos/`, não há o que agrupar. (O 🔴 mostra a exceção: o "Criar pasta" do console grava um objeto vazio `rascunhos/` justamente para a pasta não sumir.)
-- **P2:** o objeto foi gravado com `Content-Type: binary/octet-stream`; o S3 devolve esse cabeçalho em todo download e o navegador entende "arquivo para salvar". A informação fica **no próprio objeto** (metadados de sistema), definida no upload.
+- **P2 (aplicação):** **abre** o PDF. O `x-amz-meta-disposicao` é metadado **de usuário**: vira cabeçalho `x-amz-meta-*`, que o navegador ignora. Quem manda é o `Content-Type: application/pdf` (metadado de sistema), e o navegador sabe mostrar PDF. Para forçar o download existe outro metadado **de sistema**, o `Content-Disposition: attachment` (`--content-disposition attachment` no CLI). Erro provável: "baixa" (achar que qualquer metadado vira instrução para o navegador). Pergunta de apoio: "esse metadado sai como qual cabeçalho?".
 - **P3:** não precisa baixar: `copy-object` sobre a mesma chave com `--metadata-directive REPLACE` é uma cópia feita **dentro** do S3 (os bytes não passam pela sua máquina; vale até 5 GB numa chamada só). Mas o `REPLACE` troca todos os metadados: esquecendo o `--content-type`, ele vira `binary/octet-stream`.
 
 ## Escada de dicas por passo

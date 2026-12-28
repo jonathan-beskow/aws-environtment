@@ -1,5 +1,21 @@
 # 02.01 · Notas do professor
 
+## 📖 Leitura (antes da mão na massa)
+
+**O que o aluno precisa tirar da leitura:**
+- S3 é **object storage**: chave → objeto inteiro por HTTP. Não edita no meio e não tem pasta de verdade (diferente de block/EBS e file/EFS).
+- Bucket mora numa **região**, mas o **nome é global** porque vira hostname. Objeto = chave + bytes + metadados.
+- **Durabilidade** (não perder) ≠ **disponibilidade** (conseguir acessar agora); e o S3 tem consistência forte: depois do 200 no `PUT`, a leitura seguinte já vê o novo.
+
+**Pergunta 1 (previsão):** "O `index.html` de 2 MB já está no S3 e você quer trocar só o título dentro dele. O que precisa ir pela rede?"
+- Esperado: o objeto **inteiro** (os 2 MB) num novo `PUT`. Object storage não tem "editar no meio": o objeto é substituído por completo.
+- Erro provável: "só a linha que mudou" (pensando em file system ou em `git`). Degrau: "no `Map<String, byte[]>`, dá para mudar meio `byte[]` com um `put`?".
+
+**Pergunta 2 (lacuna):** "Complete: durabilidade é a chance de o objeto não ____; disponibilidade é a chance de eu conseguir ____ agora. O S3 ficou 10 minutos fora do ar e depois voltou com tudo: isso feriu a ____."
+- Esperado: **se perder** / **acessar** / **disponibilidade**.
+- Erro provável: tratar os dois como sinônimos, ou trocar a ordem no fim. Bônus se ele lembrar que o emulador não tem durabilidade nenhuma (estado em memória).
+
+
 Aula sem Java e sem IAM: é a "aula do HD na nuvem". O foco do **porquê** está em três pontos: nome global (DNS), `s3` vs `s3api` (alto nível adivinha; API crua faz só o que você pede) e o `rb` que se recusa a apagar bucket com conteúdo.
 
 ## Respostas
@@ -24,7 +40,7 @@ Aula sem Java e sem IAM: é a "aula do HD na nuvem". O foco do **porquê** está
   ```
   O verificar não olha o `bora-lixo`; se sobrar, não atrapalha.
 - **🔴:** `--dryrun`. Ex.: `aws s3 sync infra/site/ s3://bora-site/ --delete --dryrun`. Com o bucket em dia não aparece nada; para ver o efeito, suba um arquivo só no bucket (`echo x | aws s3 cp - s3://bora-site/x.txt`) e o ensaio mostra `(dryrun) delete: s3://bora-site/x.txt`. Por quê ensaiar: `--delete` com a pasta errada (vazia, ou origem e destino trocados) apaga o bucket inteiro ou a sua pasta local. Depois do 🔴, peça para apagar o `x.txt` de verdade.
-- **P1:** o nome vira hostname público (`<bucket>.s3.amazonaws.com`); DNS é global, então o nome também precisa ser.
+- **P1 (aplicação):** **não dá**. A região é do bucket, mas o **nome** é global (vira hostname, e DNS é um só): `bora-site` já existe, e é seu. Na AWS real viria um erro de "bucket já existe e é seu" (`BucketAlreadyOwnedByYou`); no emulador, que só tem uma conta, não teste: fica no raciocínio. Nome bom: algo com sufixo de região e conta, como `borashow-site-eu-west-1-<conta>`. Erro provável: "dá, porque é outra região" (achar que o nome é por região). Pergunta de apoio: "esse nome vai aparecer em qual hostname?".
 - **P2:** `s3` = comandos de alto nível para gente (copiar, sincronizar, pastas inteiras), que podem fazer várias chamadas e adivinhar coisas; `s3api` = uma operação da API por comando, JSON, controle total (metadados, versões, configurações do bucket). Dia a dia de arquivo: `s3`. Configuração fina e scripts que precisam de precisão: `s3api`.
 - **P3:** apagar um monte de objetos por engano com um comando só, e liberar o nome do bucket para outra pessoa no mundo.
 

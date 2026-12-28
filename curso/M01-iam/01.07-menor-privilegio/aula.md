@@ -1,6 +1,6 @@
 # 01.07 · 🐉 Boss: menor privilégio
 
-> ⏱️ ~20 min · 🎯 Revisar uma policy perigosa e reescrever do jeito certo, provando com o simulador
+> ⏱️ ~35 min (≈7 de leitura + ≈28 de prática e quiz) · 🎯 Revisar uma policy perigosa e reescrever do jeito certo, provando com o simulador
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 01.07`.
 
@@ -10,16 +10,58 @@
 >
 > "Chegou a pessoa estagiária nova! Ela só precisa **ler as configurações** da BoraShow no Parameter Store (aquelas `/borashow/...` que você criou no começo). O fornecedor antigo me mandou a policy pronta, tá no repositório. Pode aplicar?"
 
+## 📖 Base teórica
+
+### O problema
+Policy larga demais não dá erro: dá **silêncio**. Tudo funciona, ninguém reclama, e o estrago só aparece quando a credencial vaza ou alguém erra um comando. Por isso a revisão acontece **antes**, lendo o JSON, e é provada com o simulador.
+
+**Menor privilégio:** cada identidade recebe **só** as ações, **só** nos recursos, que o trabalho exige. Nada de `*` "para não dar problema".
+
+### Onde mora o perigo
+- `"Action": "*"` ou `"servico:*"`: inclui ações que você nem conhece, e as que a AWS lançar amanhã. `s3:*` traz junto `DeleteBucket` e `PutBucketPolicy`.
+- `"Resource": "*"`: a ação vale em **todo** recurso da conta, inclusive os de outros times e os que ainda nem existem.
+- **Escalonamento de privilégio:** uma permissão que parece pequena, mas deixa a identidade **se dar** mais permissão. O IAM avalia cada requisição isoladamente (01.04): ele não sabe que aquela ação "abre a porta" para as próximas.
+
+| Permissão | Como vira admin |
+|---|---|
+| `iam:*`, `iam:AttachUserPolicy`, `iam:PutUserPolicy` | anexa `"Action": "*"` em si mesma |
+| `iam:CreatePolicyVersion` | publica uma nova versão padrão (01.03) de uma policy que **já tem**, agora com `*` |
+| `iam:CreateAccessKey` em `*` | cria chave para um usuário mais poderoso e vira ele |
+| `iam:PassRole` em `*` | entrega uma role poderosa a um serviço que ela cria (você vê isso no módulo de Lambda) |
+| `sts:AssumeRole` em `*` | assume qualquer role cuja trust confie na conta inteira (o aperto de mão da 01.05) |
+
+### Como revisar uma policy, passo a passo
+1. **Antes do JSON:** escreva a lista de tarefas da pessoa ("ler as configs de `/borashow/`").
+2. **Statement por statement:** `Effect`, `Action`, `Resource`. Marque todo `*`.
+3. **Cada Action** está na lista de tarefas? Classifique: leitura, escrita, apagar, ou **mexe em permissão** (`iam:`, `sts:`, `*Policy*`). A última categoria só com justificativa forte.
+4. **Cada Resource:** dá para trocar `*` por um ARN ou um prefixo (`parameter/borashow/*`)?
+5. **Prove com o simulador:** uma tabela do que **deve** passar e do que **não pode** passar, e rode as duas metades. Só o lado `allowed` não prova nada: policy de admin também passa nele.
+
+☕ **Ponte Java:** é o code review de um `SecurityFilterChain` com `.anyRequest().permitAll()`: compila, os testes do caminho feliz passam, e está errado. O simulador é o teste com casos **negativos** (o `@WithMockUser` que espera 403).
+
+### Vocabulário
+| Termo | O que é | Não confunda com |
+|---|---|---|
+| Menor privilégio | só o necessário, só onde é necessário | "só leitura" (ler segredo também é estrago) |
+| Escalonamento de privilégio | usar uma permissão para ganhar outras | invasão: aqui a permissão foi **dada** |
+| `implicitDeny` no simulador | o resultado **certo** para o que não deve passar | erro do simulador |
+
+### O que costuma dar errado
+| Sintoma | Causa |
+|---|---|
+| tudo que devia passar passou, e ninguém testou o resto | policy de admin disfarçada |
+| policy salva sem erro, mas **tudo** dá `implicitDeny` | ARN bem formado, mas apontando para outra coisa (ex.: faltou `parameter/` depois da conta): nunca casa |
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
+
 ## 🔍 Fase 1: a revisão (5 min)
 
-Abra `infra/iam/estagiario-ruim.json`. Antes de aplicar qualquer coisa:
+Abra `infra/iam/estagiario-ruim.json` e aplique o passo a passo da Base teórica (lista de tarefas do ticket primeiro, depois o JSON). Antes de aplicar qualquer coisa:
 
 > ✋ **Pare e pense:**
 > 1. O que essa policy permite?
 > 2. Cite 3 estragos que alguém com ela poderia fazer na BoraShow.
 > 3. E se o Cambista Robô roubar a access key dessa pessoa?
-
-**Menor privilégio:** cada identidade recebe **só** as ações, **só** nos recursos, que precisa para o trabalho. Nada de `*` "para não dar problema".
 
 ## ⚔️ Fase 2: a policy certa (10 min)
 

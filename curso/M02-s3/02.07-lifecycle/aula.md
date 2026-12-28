@@ -1,6 +1,6 @@
 # 02.07 · Lifecycle e classes de armazenamento
 
-> ⏱️ ~24 min · 🎯 Escolher a classe de armazenamento certa e deixar a AWS fazer a faxina do bucket sozinha
+> ⏱️ ~30 min (≈7 de leitura + ≈23 de prática) · 🎯 Escolher a classe de armazenamento certa e deixar a AWS fazer a faxina do bucket sozinha
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 02.07`. Confira a conta: `aws sts get-caller-identity --query Account --output text` tem que dar `000000000000`.
 
@@ -10,25 +10,48 @@
 >
 > "Abri a fatura do S3 e quase caí da cadeira. 😱 Tem **1.247 versões** do banner do Rock in Bora (o designer salva a cada vírgula), guardadas pra sempre, e cada uma paga aluguel. Os rascunhos de 2025 ninguém abre, mas pagam o preço de arquivo quente. Quero três coisas: versão velha **some** em 30 dias, rascunho **esfria** depois de 30 dias e upload que quebrou no meio **não fica cobrando**. E sem ninguém lembrar de rodar script, por favor."
 
-## 🧊 As classes de armazenamento
+## 📖 Base teórica
 
-Todo objeto do S3 tem uma **classe**. Ela muda **quanto custa guardar**, **quanto custa ler** e **quanto tempo demora** para ler. O padrão é `STANDARD`. Pense na cozinha da BoraShow 🍳:
+### O problema
+O S3 cobra por três coisas: **GB guardados** por mês, **requisições** (cada `PUT`, `GET`, transição) e **GB lidos**. Classe barata de guardar costuma ser cara de ler. Escolher a classe é trocar uma coisa pela outra; o lifecycle faz essa troca **sozinho**, pela idade do objeto.
 
-| Classe | Para quê | 💰 Guardar (vs Standard) | Ler cobra extra? | Mínimo cobrado | Ler demora |
-|---|---|---|---|---|---|
-| `STANDARD` (bancada) | uso frequente | 1x (referência) | não | nenhum | milissegundos |
-| `INTELLIGENT_TIERING` (despensa que se arruma sozinha) | acesso imprevisível | 1x, e cai sozinho quando o objeto esfria (+ taxinha por objeto) | não | nenhum | milissegundos |
-| `STANDARD_IA` (geladeira) | lido ~1x por mês | ~metade | sim, por GB lido | 30 dias | milissegundos |
-| `GLACIER_IR`, *Instant Retrieval* (freezer de porta de vidro) | raro, mas tem que abrir na hora | ~1/6 | sim (mais caro) | 90 dias | milissegundos |
-| `GLACIER`, *Flexible Retrieval* (freezer do depósito) | backup, auditoria | ~1/6 | sim **+ descongelar antes** | 90 dias | minutos a horas |
-| `DEEP_ARCHIVE` (câmara fria em outra cidade) | guardar por lei, anos | ~1/20 | sim **+ descongelar antes** | 180 dias | até 12 horas (ou 48) |
+### As classes de armazenamento
+Todo objeto tem uma **classe**, escolhida no upload (`--storage-class`) ou trocada depois por regra. O padrão é `STANDARD`. Pense na cozinha da BoraShow 🍳 (IA = *Infrequent Access*):
 
-Valores aproximados, só a ordem de grandeza. Para número de verdade: [calculadora da AWS](https://calculator.aws) e a página de preços do S3.
+| Classe | Para quê | 💰 Guardar (vs Standard) | Ler cobra extra? | Ler demora |
+|---|---|---|---|---|
+| `STANDARD` (bancada) | uso frequente | 1x (referência) | não | milissegundos |
+| `STANDARD_IA` (geladeira) | lido ~1x por mês | ~metade | sim, por GB lido | milissegundos |
+| `GLACIER_IR`, *Instant Retrieval* (freezer de porta de vidro) | raro, mas tem que abrir na hora | ~1/6 | sim (mais caro) | milissegundos |
+| `GLACIER`, *Flexible Retrieval* (freezer do depósito) | backup, auditoria | ~1/6 | sim **+ descongelar antes** | minutos a horas |
+| `DEEP_ARCHIVE` (câmara fria em outra cidade) | guardar por lei, anos | ~1/20 | sim **+ descongelar antes** | até 12 horas (ou 48) |
 
-- **IA** = *Infrequent Access*. Guardar é mais barato, **ler** é que cobra.
-- **Mínimo cobrado:** apagou um objeto `STANDARD_IA` no dia 10? Paga os 30 dias do mesmo jeito.
+Valores aproximados; preço de verdade na [calculadora da AWS](https://calculator.aws).
 
-> ✋ **Pare e pense:** qual classe você daria para: (a) o banner do show da semana que vem, (b) os contratos dos artistas de 2019, que a lei manda guardar por 5 anos, (c) os rascunhos que ninguém abre depois de um mês?
+### As letras miúdas da fatura
+- **Duração mínima:** 30 dias no IA, 90 no Glacier IR e no Glacier, 180 no Deep Archive. Apagou (ou mudou de classe) um objeto `STANDARD_IA` no dia 10? Paga os 30 dias do mesmo jeito.
+- **Tamanho mínimo:** IA e Glacier IR cobram cada objeto como se tivesse **pelo menos 128 KB**. Classe fria é para arquivo **grande** e pouco lido.
+- **Descongelar:** em `GLACIER` e `DEEP_ARCHIVE` o objeto fica arquivado. Para ler, um `restore-object` cria uma **cópia temporária** (por N dias); o original continua no freezer.
+- **Mudar de classe também é requisição cobrada:** mover milhões de arquivinhos pode custar mais do que deixá-los onde estão.
+
+### Como funciona o lifecycle
+1. A configuração do bucket é uma lista de **regras**. Cada regra = `ID` + `Status` + `Filter` (bucket inteiro, prefixo, tag ou tamanho) + **ações**.
+2. As ações: `Transitions` (muda de classe depois de N dias), `Expiration` (expira a versão atual), `NoncurrentVersionExpiration` / `NoncurrentVersionTransitions` (o mesmo para as versões **não atuais** da 02.06, contando desde que deixaram de ser atuais) e `AbortIncompleteMultipartUpload`.
+3. Um processo da AWS percorre o bucket cerca de **1 vez por dia**, de forma assíncrona. O objeto que completou a idade muda "em algum momento" depois, não na hora.
+4. A escada **só desce**: Standard → IA → Glacier IR → Glacier → Deep Archive. E, para ir ao IA, o objeto precisa ter pelo menos 30 dias.
+5. O `put` da configuração **substitui todas as regras**, como um `PUT` de REST. Por isso todas moram no mesmo arquivo.
+
+☕ **Ponte Java:** é um `@Scheduled` de faxina que a AWS escreve, hospeda e roda para você. Você só declara **o quê** e **quando**.
+
+### O upload pela metade
+Arquivo grande sobe em partes (o *multipart upload* citado na 02.03): `create` → várias `upload-part` → `complete`. Se ninguém chama o `complete` nem o `abort`, as partes ficam guardadas **e cobrando**, sem aparecer no `ls` nem virar objeto. Só o `list-multipart-uploads` enxerga.
+
+### O que costuma dar errado
+- Regras "sumiram" → um `put` novo substituiu a configuração inteira.
+- `MalformedXML` → o JSON passou, mas algum valor não é um dos que a API aceita: nome de classe e `Status` são exatos, com maiúsculas e sublinhado.
+- Um `put` recusado não muda nada: a configuração anterior continua valendo. Leia o erro antes de achar que aplicou.
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -66,7 +89,7 @@ aws s3api restore-object --bucket bora-banners --key acervo/rock-in-bora-2025.sv
 
 É o tempo do modo padrão na AWS real (o emulador descongela em segundos). Por isso Glacier é para o que você **quase nunca** lê, e consegue esperar.
 
-**3. O upload fantasma. 👻** O estagiário tentou subir o *aftermovie* de 4 GB pelo Wi-Fi do café. Arquivo grande sobe em pedaços (*multipart upload*), e a conexão caiu no meio. O vídeo não aparece em lugar nenhum... mas os pedaços que já subiram **ficam guardados, cobrando**. Crie um fantasma de propósito:
+**3. O upload fantasma. 👻** O estagiário tentou subir o *aftermovie* de 4 GB pelo Wi-Fi do café. A conexão caiu no meio do *multipart upload* (visto na Base teórica). Crie um fantasma de propósito:
 
 ```bash
 UPLOAD_ID=$(aws s3api create-multipart-upload --bucket bora-banners --key videos/aftermovie.mp4 --query UploadId --output text)
@@ -86,9 +109,7 @@ aws s3api abort-multipart-upload --bucket bora-banners --key videos/aftermovie.m
 
 ## ♻️ Lifecycle: a faxina automática
 
-Uma **regra de lifecycle** diz ao S3: "objetos assim, depois de N dias, façam isso". A AWS roda as regras sozinha, uma vez por dia, sem servidor nem script seu.
-
-☕ **Ponte Java:** é um `@Scheduled` de faxina que você não precisa escrever nem hospedar. E a configuração funciona como um `PUT` de REST: cada envio **substitui todas as regras**. Por isso todas ficam no mesmo arquivo.
+Hora de transformar o pedido do Rafa em regras (filtro + ação, como na Base teórica). Lembre: cada `put` **substitui todas**.
 
 **4. Escreva** `infra/s3/bora-banners-lifecycle.json` (hoje o bucket não tem regra nenhuma). Comece por este esqueleto: a primeira regra está pronta, a segunda tem uma lacuna (`____`):
 
@@ -112,7 +133,6 @@ Uma **regra de lifecycle** diz ao S3: "objetos assim, depois de N dias, façam i
 ```
 
 - `Filter: {}` = vale para o bucket inteiro. Para valer só numa "pasta": `"Filter": { "Prefix": "rascunhos/" }`.
-- *Noncurrent* = versão **não atual**: as antigas, que só existem porque o versionamento está ligado (02.06). A versão atual não é tocada.
 
 > ✋ Lembra da 02.06? Quando a Dona Cida apaga o banner, a versão de verdade vira **não atual** (o delete marker fica por cima). Com essa regra, quantos dias ela tem para perceber e pedir socorro? Por que não pôr `1`, se é mais barato?
 
@@ -125,13 +145,13 @@ aws s3api put-bucket-lifecycle-configuration --bucket bora-banners --lifecycle-c
 aws s3api get-bucket-lifecycle-configuration --bucket bora-banners
 ```
 
-Apareceram as 3 regras? Repare no `TransitionDefaultMinimumObjectSize` de `128K` na resposta do `put`: IA e Glacier IR cobram cada objeto como se tivesse **pelo menos 128 KB**, e por isso o lifecycle nem move objeto menor que isso.
+Apareceram as 3 regras? Repare no `TransitionDefaultMinimumObjectSize` de `128K` na resposta do `put`: por causa do tamanho mínimo cobrado (visto na Base teórica), o lifecycle nem move objeto menor que isso.
 
 > ✋ **Checkpoint:** e aquele setlist de poucos bytes que você mandou **direto** para o `STANDARD_IA` no passo 1? A BoraShow **economizou ou gastou** com ele? 😬
 >
 > 💸 **Rafa:** "Me devolve meus centavos."
 
-> 🕰️ **E agora, os rascunhos mudaram de classe?** Não, e nem vão mudar no emulador: ele **guarda** a regra, mas não envelhece objetos. Na AWS real, o S3 avalia as regras **uma vez por dia**, de forma assíncrona: o objeto que completou 30 dias muda de classe "em algum momento" do dia seguinte. Não dá para testar a regra esperando 30 dias; por isso conferimos a **configuração**.
+> 🕰️ **E os rascunhos, mudaram de classe?** No emulador, nunca: ele **guarda** a regra, mas não envelhece objetos. Por isso conferimos a **configuração**.
 
 ## 💥 Quebre de propósito
 
@@ -141,9 +161,7 @@ O Rafa se empolgou: "Manda os rascunhos para o Glacier Instant em **10** dias, j
 { "Days": 10, "StorageClass": "GLACIER_IR" }
 ```
 
-Rode o `put-bucket-lifecycle-configuration` de novo e **leia o erro**. Ele diz qual `Days` tem que ser maior do que qual. Em português: a escada das classes **só desce** (Standard → IA → Glacier). Ir para o Glacier no dia 10 e "subir" para o IA no dia 30 não existe.
-
-E mandar só para o IA, já no dia 10, pode? Na AWS real, não: para ir ao `STANDARD_IA`, o objeto precisa ter pelo menos **30 dias** de idade (o IA cobra 30 dias no mínimo, então mover antes só gasta).
+Rode o `put-bucket-lifecycle-configuration` de novo e **leia o erro**: qual `Days` tem que ser maior do que qual, e por quê (a escada, visto na Base teórica)? E mandar só para o IA, já no dia 10? O emulador aceita, mas a AWS real recusa (o mínimo de 30 dias).
 
 Depois **desfaça** (apague o degrau extra) e aplique de novo, senão o verificar reclama.
 
@@ -161,8 +179,8 @@ bash scripts/verificar.sh 02.07
 ## 🧠 3 perguntas
 
 1. Por que não colocar **tudo** em `DEEP_ARCHIVE`, se é a classe mais barata para guardar?
-2. Você aplicou a regra hoje. Por que os rascunhos ainda estão em `STANDARD` agora, e quando mudariam na AWS real?
-3. Para que serve a regra `AbortIncompleteMultipartUpload`, se o upload pela metade nem aparece no `aws s3 ls`?
+2. Na AWS real, um dia depois de aplicar a `rascunhos-esfriam`, o Rafa vê que os rascunhos antigos continuam em `STANDARD` e diz "a regra não funciona". Lá há PDFs de 5 MB e `.txt` de 2 KB, todos com 6 meses. Preveja o que acontece com cada tipo, e em quanto tempo.
+3. O app de celular passa a subir vídeos de 3 GB, e 1 em cada 10 uploads cai no meio. Sem a regra `limpa-upload-pela-metade`, o que acontece com a fatura ao longo de um ano, e por que ninguém percebe olhando o bucket? Com a regra de 7 dias, quanto "lixo" pode existir, no máximo?
 
 ## 📦 Commit
 

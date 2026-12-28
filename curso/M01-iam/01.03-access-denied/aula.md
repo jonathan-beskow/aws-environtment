@@ -1,6 +1,6 @@
 # 01.03 · AccessDenied de verdade
 
-> ⏱️ ~20 min · 🎯 Agir como outro usuário, tomar um AccessDenied real e corrigir a policy com uma nova versão
+> ⏱️ ~30 min (≈6 de leitura + ≈22 de prática) · 🎯 Agir como outro usuário, tomar um AccessDenied real e corrigir a policy com uma nova versão
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 01.03`.
 
@@ -9,6 +9,59 @@
 > **BORA-12** · de: Dona Cida
 >
 > "Simulador é bonito, mas eu quero **usar**! E aliás, eu não sei o nome dos arquivos de cor... preciso pelo menos **ver a lista** dos banners."
+
+## 📖 Base teórica
+
+### O problema
+
+O simulador (01.02) responde "se ela tentasse, podia?". Hoje ela tenta de verdade e vai tomar `AccessDenied`. Quem sabe ler essa mensagem corrige a policy em um minuto; quem não sabe sai dando `s3:*` e abre um buraco.
+
+### Como funciona por baixo: o contexto da requisição
+
+A AWS transforma **cada** requisição num contexto, e é ele que é comparado com as policies:
+1. **Principal**: sai da assinatura (a access key leva a `user/dona-cida`).
+2. **Action**: a operação da API traduzida para `serviço:Ação`.
+3. **Resource**: o ARN do alvo, montado a partir do pedido (bucket, chave do objeto).
+4. **Condições**: IP de origem, horário, MFA, prefixo pedido... (o que um `Condition` consegue testar).
+
+Não existe cache de decisão nem "sessão" com permissões: a chave só prova **quem** é. Mudou a policy, a próxima chamada já é avaliada com ela (na AWS real, leva alguns segundos para propagar).
+☕ **Ponte Spring Security:** é o `AuthorizationFilter` rodando em **todo** request, não uma checagem feita uma vez no login.
+
+### Nível de bucket × nível de objeto
+
+| O que você quer | Action no IAM | Resource que ela pede |
+|---|---|---|
+| Listar os buckets da conta | `s3:ListAllMyBuckets` | `*` |
+| Listar os objetos de um bucket (ou de um "prefixo") | `s3:ListBucket` | o **bucket**: `arn:aws:s3:::bora-banners` |
+| Baixar um objeto | `s3:GetObject` | o **objeto**: `arn:aws:s3:::bora-banners/publico/banner-rock.txt` |
+| Enviar um objeto | `s3:PutObject` | o **objeto** |
+
+Duas pegadinhas: listar é ação **sobre o bucket**, e o ARN do bucket não tem `/` nem chave. E o nome da action nem sempre é o da operação: a API de listar objetos se chama `ListObjectsV2`, mas a action no IAM é `s3:ListBucket`.
+
+### Lendo o AccessDenied
+
+A mensagem devolve o próprio contexto que falhou. O formato é este:
+
+```text
+User: <principal> is not authorized to perform: <action> on resource: "<resource>" because no identity-based policy allows the <action> action
+```
+
+Leia em quatro partes: **quem** (confira que é quem você acha!), **qual action**, **qual resource** e **por quê**. "no identity-based policy allows" = nenhum `Allow` casou (implicit deny). Um `Deny` escrito muda essa frase (a 01.04).
+
+### Versões de policy
+
+Para corrigir, você vai mudar uma policy que já está em uso. Uma policy customer managed **não é editada no lugar**: ela ganha versões.
+- Guarda até **5 versões**, e exatamente **uma é a default**: a que está valendo para todo mundo que tem a policy.
+- `create-policy-version` cria uma versão nova; com `--set-as-default`, ela vira a default na mesma hora. Sem ele, a versão fica guardada e nada muda.
+- A default é um **ponteiro**, como o `HEAD` do git: trocar para qual versão ele aponta muda a permissão de **todos** os grupos e usuários que têm a policy, de uma vez.
+
+### O que costuma dar errado
+
+- **Adivinhar a action pelo nome do comando**: copie a action e o resource **da mensagem**.
+- **Nível errado**: uma action de bucket com um ARN de objeto (ou o contrário) nunca casa. A "correção" é aceita, e o erro continua idêntico.
+- **Nenhum erro onde devia ter**: sinal de que você está como admin sem perceber. As variáveis da chave ficaram vazias e a cadeia caiu no arquivo do emulador. Por isso o checkpoint do passo 2 é obrigatório.
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -57,7 +110,7 @@ Leia cada `AccessDenied` com calma: **quem** tentou, **qual ação** e em **qual
 
 ## 🔧 Corrigindo: versões de policy
 
-Listar é a ação `s3:ListBucket`, e o recurso dela é o **bucket** (`arn:aws:s3:::bora-banners`), não os arquivos (`bora-banners/*`).
+Listar é ação de **bucket** (visto na Base teórica).
 
 **4.** Edite `infra/iam/produtores-leitura.json` e acrescente um **segundo statement** no array `Statement` (atenção à vírgula entre os dois):
 
@@ -69,7 +122,7 @@ Listar é a ação `s3:ListBucket`, e o recurso dela é o **bucket** (`arn:aws:s
 }
 ```
 
-**5.** Uma policy *customer managed* não é editada: ganha **versões** (como commits; a AWS guarda até 5):
+**5.** Publique o arquivo como uma nova **versão** e já a torne a default (veja "Versões de policy" na Base teórica):
 
 ```bash
 aws iam create-policy-version \
@@ -82,6 +135,8 @@ aws iam create-policy-version \
 ```bash
 cida aws s3 ls s3://bora-banners/publico/
 ```
+
+Repare: a Dona Cida usou **a mesma chave** de antes e não "relogou". A permissão mudou porque cada requisição é avaliada de novo, com a versão padrão da policy.
 
 ## 🏆 Desafio
 
@@ -96,9 +151,9 @@ bash scripts/verificar.sh 01.03
 
 ## 🧠 3 perguntas
 
-1. Por que `s3:ListBucket` usa o ARN do bucket e `s3:GetObject` usa `bucket/*`?
-2. Seu colega salvou a access key num `config.txt` "para não perder" e deu commit. O que pode acontecer, e o que você faz agora?
-3. Por que a AWS cria versões de policy em vez de deixar editar a policy direto?
+1. A Dona Cida agora precisa **apagar** banners velhos, só dentro de `publico/`. Escreva o statement: qual `Action` e qual `Resource`?
+2. Um colega mostra o erro `User: arn:aws:iam::000000000000:user/joao is not authorized to perform: s3:ListBucket on resource: "arn:aws:s3:::bora-banners"` e diz: "vou pôr `ListBucket` na `produtores-leitura`, igual você fez". Isso resolve o problema dele? O que você confere primeiro?
+3. Sexta, 18h: você publicou uma versão nova da policy e a Dona Cida passou a ver o que não devia. O Rafa quer o acesso de ontem de volta **agora**. Editar o JSON e publicar mais uma versão, ou existe um caminho mais rápido e seguro? Qual e por quê?
 
 ## 📦 Commit
 

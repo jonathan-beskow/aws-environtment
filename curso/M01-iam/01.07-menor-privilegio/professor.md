@@ -1,5 +1,22 @@
 # 01.07 · Notas do professor
 
+## 📖 Leitura (antes da mão na massa)
+
+**O que o aluno precisa tirar da leitura:**
+- Menor privilégio = só as ações e só os recursos que o trabalho exige; `*` em `Action` ou `Resource` inclui o que você não conhece e o que ainda vai existir.
+- **Escalonamento de privilégio:** permissões sobre o próprio IAM (`iam:*`, `CreatePolicyVersion`, `PassRole`, `CreateAccessKey`...) deixam a identidade se dar mais permissão. Uma ação "pequena" pode valer admin.
+- Revisão tem método (tarefas → statements → actions → resources → simulador), e a prova exige os casos **negativos**: só testar o que deve passar não distingue a policy certa de uma de admin.
+
+**Pergunta 1 (previsão):** "Uma policy dá à pessoa estagiária **só** `iam:CreatePolicyVersion` em `*`, e ela já tem uma policy gerenciada anexada. Qual o pior que ela consegue fazer?"
+- Esperado: criar uma **nova versão** da policy que ela já tem, com `"Action": "*"`, `"Resource": "*"`, marcada como padrão (`--set-as-default`, visto na 01.03 e 01.04). Na requisição seguinte ela é admin.
+- Erro provável: "nada, ela só cria versão" (não ligou com a 01.03: a versão padrão é a que vale). Degrau: "qual versão da policy a AWS avalia?".
+- ⚠️ **Não demonstre escalonamento ao vivo** (nem este nem a linha `sts:AssumeRole` da tabela). Fica no raciocínio. Em particular, no emulador uma trust com `:root` deixa assumir **mesmo sem** `sts:AssumeRole` na policy de quem chama (CLAUDE.md §6): o resultado não bateria com a AWS real, onde as duas pontas são exigidas.
+
+**Pergunta 2 (lacuna):** "Complete: para provar uma policy no simulador, testo o que ____ passar **e** o que ____ passar. Se eu testar só o primeiro grupo, uma policy ____ também seria aprovada."
+- Esperado: **deve** / **não pode** / **de admin** (`*` em tudo, como a do fornecedor).
+- Erro provável: completar as duas primeiras e travar na terceira. Pergunte: "a `estagiario-ruim.json` passaria nos dois `allowed` da tabela da Fase 3?".
+
+
 ## Fase 1: respostas
 1. Tudo (`Action: *` em `Resource: *`): é administrador.
 2. Apagar buckets/tabelas, criar usuários admin para si, ler segredos, subir máquinas caras (conta da AWS real explode), apagar logs para esconder rastros.
@@ -26,7 +43,8 @@ aws iam attach-user-policy --user-name estagiario --policy-arn arn:aws:iam::0000
 
 ## Escada de dicas (Resource)
 1. "Qual a parte do ARN que muda entre `/borashow/cidade` e `/borashow/setores/pista`?" 2. "Como a policy de S3 dizia 'todos os arquivos do bucket'?" 3. `parameter/borashow/*`.
-- Pegadinha comum: `parameter//borashow/*` (barra dupla). O nome começa com `/`, mas no ARN fica `parameter/borashow/...`.
+- Pegadinha comum: `parameter//borashow/*` (barra dupla). O nome começa com `/`, mas no ARN fica `parameter/borashow/...`. É um ARN bem formado: salva sem erro e nunca casa (tudo `implicitDeny`).
+- Já um `Resource` **sem formato de ARN** (ex.: só `parameter/borashow/*`) é recusado na criação: `MalformedPolicyDocument: Resource parameter/borashow/* must be in ARN format or "*"` (testado no emulador).
 - Evitamos `GetParametersByPath` de propósito: o recurso dele é o caminho (`parameter/borashow`), sem `/*`. Se o aluno quiser, é um bom 🔴 extra.
 
 ## Desafio 🟡

@@ -1,5 +1,20 @@
 # 02.06 · Notas do professor
 
+## 📖 Leitura (antes da mão na massa)
+
+**O que o aluno precisa tirar da leitura:**
+- Com versionamento, cada chave é uma **pilha**: `PUT` empilha, `GET` sem versão lê o topo. Estados: nunca ligado → `Enabled` ⇄ `Suspended`; nunca volta ao começo.
+- `DELETE` sem versão **não apaga bytes**: empilha um delete marker (por isso 404). `DELETE` com versão é **definitivo**; se for o marker, "desapaga".
+- Versionamento **não é backup**: mesmo bucket, mesmas permissões. É o Ctrl+Z do erro comum, e cada versão é cobrada inteira.
+
+**Pergunta 1 (previsão, uma parte).** "Bucket versionado, banner com 2 versões. A Dona Cida roda `aws s3 rm` no banner. Preveja: quantos bytes saem do S3?"
+- Esperado: **nenhum**. O `rm` sem versão só empilha um delete marker; as 2 versões continuam lá (e pagando).
+- Erro provável: "o banner inteiro" ou "a versão mais nova" (confundir `rm` sem versão com `delete-object --version-id`). Pergunte: "o `rm` disse qual `VersionId`?".
+
+**Pergunta 2 (lacuna).** "Complete: para desfazer o `rm`, eu apago o ____ usando `--version-id`. Se, em vez disso, eu passar o `--version-id` de uma versão **com conteúdo**, ela ____. E o Rafa, se quiser 'desligar' o versionamento, só consegue ____."
+- Esperado: o **delete marker**; some **para sempre** (definitivo); **suspender** (`Suspended`; `Disabled` não existe).
+- Erro provável: "desligar com `Disabled`" (o 💥 mostra o `MalformedXML`). Se errar a segunda lacuna, use o `push --force` da ponte git (passo 6).
+
 ## Respostas
 - **Passo 1:** o `ls` mostra `rock-in-bora.svg` (e `banner-rock.txt`, `eventos/`...); depois do `rm`, o SVG sumiu.
 - **Passo 2:** `get-bucket-versioning` não imprime nada (bucket que nunca teve versionamento não tem `Status`). `list-object-versions` volta só `Prefix`/`RequestCharged`, sem `Versions`: o arquivo se foi.
@@ -8,6 +23,7 @@
 - **Passo 3:** `{"Status": "Enabled"}`.
 - **Checkpoint 4:** 2 versões; a do `darkred` é `IsLatest: True`. Se o aluno esqueceu de salvar o arquivo, as duas versões têm o mesmo conteúdo (mesmo `Size`); não tem problema para a aula, mas o passo 7 perde a graça (o "azul" seria igual).
 - **Passo 5:** `ls` sem o SVG; no JSON cru, `Versions` com 2 itens, ambos `"IsLatest": false`; `DeleteMarkers` com 1, `"IsLatest": true`. Ler JSON cru é de propósito (o aluno ainda trava em JMESPath; o filtro `[?IsLatest]` do passo 6 já é a novidade da aula). Se ele se perder no JSON: "procure a palavra `DeleteMarkers`; o que vem logo abaixo?".
+- **Passo 5 (`head-object`, observação nova):** `An error occurred (404) when calling the HeadObject operation: Not Found` (testado no emulador). É o 404 que o app recebe: o topo da pilha é o marker. (O `head-object` não tem corpo, por isso a mensagem é só `Not Found`; um `get-object` mostraria `NoSuchKey`.)
 - **Passo 6:** o `delete-object` responde `"DeleteMarker": true` e o `VersionId` do marcador. O `ls` mostra o banner de novo (o `darkred`, que era a versão atual antes do `rm`).
 - **Passo 7:** `get-object` imprime os cabeçalhos (`VersionId`, `ContentType`, `Metadata`) e grava `saida-antiga.svg` com o fundo `midnightblue`.
 - **Ponte git (depois do passo 6):** reforce o perigo. `delete-object --version-id` numa versão com conteúdo não tem volta, como um `push --force`. Se o aluno perguntar "e se eu fizer isso sem querer?", é o 🔴 (`s3:DeleteObjectVersion`).
@@ -25,9 +41,9 @@
   }
   ```
   MFA Delete: exige código MFA do usuário root para apagar versão ou mudar o versionamento (só configurável pelo root, via CLI). Object Lock: modo WORM (*write once, read many*), impede apagar/sobrescrever versões até uma data, nem o admin apaga no modo *compliance*. Usado em dados regulados e contra ransomware.
-- **P1:** com versionamento: os bytes ficam; o `rm` só põe um delete marker por cima (as versões continuam, e são cobradas). Desfaz apagando o marcador (`delete-object --version-id <id-do-marcador>`). Sem versionamento: os bytes somem para sempre. Se sobrar tempo: versão antiga específica = `get-object --version-id` (baixar) ou `copy-object` com `?versionId=` (torná-la a atual).
-- **P2:** `delete-object --version-id` na versão com conteúdo (o `push --force` do passo 6); alguém com `s3:DeleteObjectVersion` (ou uma credencial roubada com ela); apagar o bucket inteiro; uma regra de lifecycle expirando as versões não-atuais (02.07) antes de alguém perceber; suspender o versionamento e sobrescrever (a versão `null` é substituída). Por isso existem Deny de `s3:DeleteObjectVersion`, MFA Delete, Object Lock e réplica em outra conta/região. Aceite qualquer um bem explicado.
-- **P3:** depois de ligado, só dá para suspender (`Disabled` é inválido). O custo: cada versão é um objeto inteiro armazenado; um banner reenviado 100 vezes ocupa 100 vezes o espaço. Solução: lifecycle (próxima aula).
+- **P1 (aplicação, `rm --recursive`):** **nenhum** byte sai: cada um dos 50 arquivos ganha um delete marker no topo. O app passa a receber 404 em todos (o `ls` mostra a pasta vazia). Plano: listar as versões com `--prefix publico/`, pegar os delete markers com `IsLatest = true` e apagar **cada marcador** com `--version-id` (um script/laço, ou o mesmo `[?IsLatest]` da aula). Errado: "reenviar do repositório" (só serve se o original existir; a rede está no próprio bucket) ou apagar versões com conteúdo. Cobre as três partes (bytes, app, plano).
+- **P2 (aplicação, chave do admin vazou):** **não salvam**: as versões moram no mesmo bucket, na mesma conta, e o admin pode apagar versões (`s3:DeleteObjectVersion`), suspender o versionamento e até apagar o bucket. Com a chave do admin, o atacante faz tudo isso. A cópia de verdade mora **em outra conta** (de preferência só de backup, com credenciais separadas) e/ou outra região, via replicação ou AWS Backup, idealmente com **Object Lock** (retenção que nem o admin apaga) e MFA Delete. Erro provável: "salvam, o versionamento guarda tudo". Pergunte: "quem pode apagar uma versão? E o admin pode?".
+- **P3 (aplicação, custo):** 20 × 30 = **600 versões** × 5 MB ≈ **3 GB** guardados por uma chave que, no `ls`, parece um arquivo de 5 MB. Suspender no dia 31: as 600 versões **continuam lá e cobrando** (suspender não apaga nada); os próximos uploads gravam com `VersionId` `null` e se sobrescrevem, então a conta para de crescer, mas não diminui, e a Dona Cida perde a rede para os uploads novos. Saída: lifecycle (`NoncurrentVersionExpiration`, próxima aula). Erro provável: "suspender apaga as antigas" ou esquecer a conta. Cobre os dois momentos (o que já existe × os próximos uploads).
 
 ## Escada de dicas
 - **Passo 4 (não criou versão nova):** 1. "Quantas linhas a tabela mostra?" 2. "O versionamento estava `Enabled` **antes** do segundo `cp`?" 3. `get-bucket-versioning`; se vazio, refaça o passo 3.

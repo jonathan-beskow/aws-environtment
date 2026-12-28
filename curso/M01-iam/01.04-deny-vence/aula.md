@@ -1,6 +1,6 @@
 # 01.04 · Deny sempre vence
 
-> ⏱️ ~20 min · 🎯 Entender como a AWS decide "pode ou não pode" e usar um Deny explícito
+> ⏱️ ~30 min (≈6 de leitura + ≈22 de prática) · 🎯 Entender como a AWS decide "pode ou não pode" e usar um Deny explícito
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 01.04`.
 
@@ -10,23 +10,48 @@
 >
 > "O line-up secreto de 2028 vazou no grupo da família da Dona Cida! Ninguém de produção pode ler **nada** em `rascunhos/`. E não quero depender de alguém lembrar de tirar permissão depois."
 
-## ⚖️ Como a AWS decide
+## 📖 Base teórica
 
-Em toda requisição, a AWS junta **todas** as policies que valem para quem está pedindo (do usuário, dos grupos dele...) e decide assim:
+### O problema
 
-```
-1. Algum statement com "Deny" casa com o pedido?   → NEGADO (explicitDeny). Fim.
-2. Algum statement com "Allow" casa com o pedido?  → PERMITIDO (allowed).
-3. Nenhum dos dois?                                → NEGADO (implicitDeny, o padrão).
-```
+Hoje o `Allow s3:GetObject` em `bora-banners/*` inclui `rascunhos/`. Dá para "encolher" o Allow, listando só os prefixos permitidos, e isso resolve **hoje**. Mas o Rafa pediu outra coisa: uma proteção que não dependa de ninguém lembrar de nada daqui a seis meses. Isso não é uma ausência de permissão; é uma **proibição escrita**, um `Deny`.
 
-**Deny explícito vence qualquer Allow**, venha de onde vier.
+### Como funciona por baixo: a lógica de avaliação
 
-> Na vida real entram mais camadas nessa conta (SCPs da organização, permission boundaries, policies do próprio recurso). A regra "Deny explícito vence" vale em todas elas.
+1. Toda requisição começa **negada** (o implicit deny é o ponto de partida, não um resultado especial).
+2. A AWS junta **todas** as policies que valem para o principal: do usuário e de cada grupo dele.
+3. Algum statement com `Deny` casa com o pedido? Resultado `explicitDeny`. **Fim**: nenhum Allow é considerado.
+4. Senão, algum `Allow` casa? Resultado `allowed`.
+5. Senão, fica o ponto de partida: `implicitDeny`.
 
-☕ **Ponte Java:** é como uma regra de segurança que roda antes de todas as outras e diz "aqui não, e ponto". Nenhum `permitAll()` vence ela.
+"Casar" é o mesmo da 01.02: `Action` **e** `Resource` (e `Condition`, se houver) batem com o pedido. Um statement que não casa não participa da decisão, seja Allow ou Deny.
 
-> ✋ **Pare e pense:** a Dona Cida tem `Allow s3:GetObject` em `bora-banners/*`. Se você colocar um `Deny s3:GetObject` em `bora-banners/rascunhos/*`, o que acontece com `publico/banner-rock.txt`? E com `rascunhos/lineup-secreto.txt`?
+A **ordem** dos statements e das policies não importa. ☕ **Ponte Spring Security:** no `authorizeHttpRequests` a **primeira** regra que casa decide, e a ordem é tudo. No IAM não existe "primeira": qualquer `Deny` que case vence, esteja onde estiver. Nenhum `permitAll()` passa por cima dele.
+
+> Na AWS real entram mais camadas na conta (SCPs da organização, permission boundaries, policies do próprio recurso). A regra "Deny explícito vence" vale em todas.
+
+### Por que desenharam assim
+
+Numa empresa, quem escreve policies são várias pessoas, em momentos diferentes. O time de segurança escreve alguns `Deny` como **guardrails** ("ninguém apaga os logs de auditoria", "ninguém cria recurso fora da região X", muitas vezes com `Condition`). Os times de produto escrevem os `Allow` do dia a dia. Como Deny vence, nenhum Allow escrito depois, por engano ou por pressa, fura um guardrail. ☕ É como um filtro de segurança que roda antes de qualquer controller e que nenhuma anotação no método consegue desligar.
+
+No dia a dia, Deny é a exceção: a maioria das policies só tem Allow. Ele aparece quando o requisito tem um **"nunca"**, como no ticket de hoje.
+
+### Vocabulário
+
+| Termo | O que é | Não confundir com |
+|---|---|---|
+| `implicitDeny` | nenhum Allow casou | uma proibição: ninguém proibiu, só ninguém permitiu |
+| `explicitDeny` | um `Deny` escrito casou | `implicitDeny`: este **não** se resolve com mais Allow |
+| `Sid` | um nome opcional para o statement | algo que muda a decisão (não muda nada) |
+| Guardrail | um Deny que protege a conta contra Allows futuros | uma permissão: ele só tira, nunca dá |
+
+### O que costuma dar errado
+
+- **Deny largo demais**: um Deny não tem exceção. Tudo o que o `Resource` dele casar fica fechado, inclusive o que outro statement libera. Escreva o Resource do Deny tão estreito quanto o problema.
+- **Versão criada, mas não ativada**: o JSON está certo e a decisão não muda. Confira qual é a default (01.03).
+- **Erro sem mensagem**: alguns comandos do `aws s3` fazem um `HEAD` antes, e resposta de `HEAD` não tem corpo. Para ler o motivo, chame a API crua (`s3api`).
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -51,6 +76,8 @@ aws iam simulate-principal-policy --policy-source-arn $CIDA --action-names s3:Ge
 ```
 
 **3.** Publique como nova versão padrão (você já sabe o comando da aula passada 😉).
+
+Repare: você não tirou nada dos dois `Allow`; só **somou** um `Deny`. Pela lógica de avaliação, isso basta.
 
 **4. Depois:** rode o simulador do passo 1 de novo. E também para `publico/banner-rock.txt`.
 
@@ -78,9 +105,9 @@ bash scripts/verificar.sh 01.04
 
 ## 🧠 3 perguntas
 
-1. Recite a regra de decisão da AWS em três passos.
-2. Por que um Deny explícito é mais seguro que "só não dar Allow" no caso do ticket?
-3. Para que serve o `Sid`?
+1. Você apaga o statement `NadaDeRascunhos` **e** o Allow de `GetObject`, deixando só o do `ListBucket`. O que o simulador responde para `rascunhos/lineup-secreto.txt`: `allowed`, `implicitDeny` ou `explicitDeny`? Por quê?
+2. Daqui a 6 meses alguém dá `s3:*` em `bora-banners/*` ao grupo `produtores`. Com o seu Deny, o que acontece com `rascunhos/`? E se, em vez do Deny, você só tivesse encolhido o Allow para `publico/*`?
+3. Escreva um statement, com um `Sid` que se explique sozinho daqui a um ano, que proíba a Dona Cida de apagar qualquer coisa em `bora-banners`.
 
 ## 📦 Commit
 

@@ -1,6 +1,6 @@
 # 01.01 · Usuários e grupos
 
-> ⏱️ ~20 min · 🎯 Criar as identidades da equipe, organizá-las em grupos e conhecer a access key
+> ⏱️ ~30 min (≈6 de leitura + ≈22 de prática) · 🎯 Criar as identidades da equipe, organizá-las em grupos e conhecer a access key
 
 **Antes de começar:** emulador ligado + `source scripts/ambiente.sh`. Confira: `aws sts get-caller-identity` mostra `000000000000`?
 
@@ -10,20 +10,40 @@
 >
 > "Hoje todo mundo usa o mesmo login de administrador. Se a Dona Cida apagar um bucket sem querer, como eu descubro quem foi? Cada pessoa precisa ter o **seu** usuário."
 
-## 🔐 IAM em 2 minutos
+## 📖 Base teórica
 
-**IAM** (Identity and Access Management) responde a duas perguntas em **toda** chamada para a AWS:
-1. **Quem é você?** (autenticação)
-2. **Você pode fazer isso?** (autorização: policies, que vêm na próxima aula)
+### O problema
 
-- **Principal**: quem faz a chamada. Pode ser um usuário, uma role ou até um serviço da AWS.
-- **Usuário root**: o dono da conta (o e-mail do cadastro). Poder total. Na vida real, guarda-se no cofre e quase nunca se usa.
-- **Usuário IAM**: identidade de longo prazo de uma pessoa ou sistema.
-- **Grupo**: um conjunto de usuários. A permissão é dada ao grupo, e quem entra no grupo herda tudo.
+Até agora tudo foi feito como `user/emulator`, um administrador. Se todo mundo usa o mesmo login, o log diz "admin apagou o bucket" e ninguém sabe **quem**. E se a chave desse login vazar, vaza a conta inteira. O IAM existe para dar a cada pessoa e sistema a **sua** identidade, com o **seu** tamanho de poder.
 
-☕ **Ponte Java (Spring Security):** usuário IAM ≈ `UserDetails`; grupo ≈ um conjunto de authorities que você dá a vários usuários de uma vez. ⚠️ Cuidado com o nome: **role no IAM não é a role do Spring Security**. Role no IAM é outra coisa, que você conhece na 01.05.
+### Como funciona por baixo
 
-> ✋ **Pare e pense:** o usuário `emulator` que você usou até agora tem poder total. Por que é má ideia a aplicação BoraShow usar um usuário assim?
+Toda chamada à AWS (console, CLI ou SDK) passa pelo IAM, que responde duas perguntas (passos 2 e 3), nesta ordem:
+1. O cliente monta a requisição e a **assina** (SigV4, a 00.04) com o **segredo** da access key. O segredo nunca viaja; viaja só o **AccessKeyId** e a assinatura.
+2. **Quem é você?** A AWS acha o dono do AccessKeyId e refaz a assinatura com o segredo que ela guarda. Bateu: isso é **autenticação**. ID desconhecido → `InvalidClientTokenId` (no S3: `InvalidAccessKeyId`); segredo errado → `SignatureDoesNotMatch`.
+3. **Você pode fazer isso?** Com o principal identificado, a AWS junta as policies dele (as do usuário **e** as dos grupos onde ele está) e decide: **autorização**. Não pode: `AccessDenied`. (Policies: 01.02 a 01.04.)
+
+☕ **Ponte Spring Security:** passo 2 é o `AuthenticationManager` (resultado: um `Authentication` no `SecurityContext`); passo 3 é o `AuthorizationManager` decidindo com as authorities. Usuário IAM ≈ `UserDetails`; grupo ≈ um pacote de authorities dado a vários usuários de uma vez. ⚠️ **Role do IAM não é a role do Spring Security**: no IAM, role é outra identidade, que você conhece na 01.05.
+
+### Vocabulário
+
+| Termo | O que é | Não confundir com |
+|---|---|---|
+| Principal | **quem** faz a chamada: usuário, role ou serviço da AWS | grupo: grupo **não** é principal, ninguém "loga como grupo" |
+| Usuário root | o dono da conta (e-mail do cadastro); poder total, **não** dá para limitar com policy do IAM | usuário IAM com policy de admin |
+| Usuário IAM | identidade de **longo prazo** (pessoa ou sistema) | role (identidade sem senha, credencial temporária: 01.05) |
+| Grupo | coleção de usuários; a policy dada a ele vale para todos os membros | pasta ou hierarquia: grupo não contém grupo |
+| Senha de console × access key | senha: pessoa no navegador. Access key (ID + segredo): CLI e SDK | certificado (prova quem é o **servidor**, a 00.06) |
+
+**Uma característica que surpreende:** o **ARN** de IAM não tem região: `arn:aws:iam::000000000000:user/dona-cida` (repare no `::` depois de `iam`). O IAM é **global**: o usuário vale em todas as regiões da conta. Já um bucket ou uma fila vivem numa região só.
+
+### O que costuma dar errado
+
+- **Confundir as duas perguntas**: erro de autenticação (a AWS não sabe quem é você) se resolve na **chave**; erro de autorização (sabe, mas você não pode) se resolve na **policy**. Mexer na policy por causa de um erro de chave, ou o contrário, é tempo perdido. Leia o código do erro antes de mexer.
+- **Chave de outra pessoa sem perceber**: a cadeia de credenciais (00.06) usa a primeira chave que encontra. Se uma variável de ambiente sobrou de outro teste, o erro "some" ou muda de dono. Confira sempre com `aws sts get-caller-identity`.
+- **Nome repetido ou digitado errado**: cada caso tem seu código ☁️; você vai prever quais no 💥.
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -46,6 +66,8 @@ aws iam add-user-to-group --user-name rafa --group-name devs
 ```
 
 O `add-user-to-group` não imprime nada. Na AWS, silêncio = sucesso.
+
+Repare na divisão de papéis: a policy (próxima aula) vai para o **grupo**, mas quem faz a chamada e aparece no log continua sendo o **usuário**.
 
 **3. Confira:**
 
@@ -103,9 +125,9 @@ bash scripts/verificar.sh 01.01
 
 ## 🧠 3 perguntas
 
-1. Por que não se usa o usuário root no dia a dia?
+1. O Rafa diz: "dar `AdministratorAccess` ao usuário IAM `rafa` ou usar o root dá no mesmo, os dois podem tudo". Dá no mesmo? Cite uma coisa que você consegue fazer com o `rafa` admin e não com o root.
 2. Entrou uma pessoa nova na produção. Com grupos, quantos comandos você precisa para dar a ela as mesmas permissões da Dona Cida? E sem grupos?
-3. Por que a AWS mostra o segredo da access key uma única vez?
+3. Um colega colou a access key dele (ID e segredo) no Slack da equipe e apagou a mensagem 1 minuto depois. Basta? O que você faz, com os comandos de hoje?
 
 ## 📦 Commit
 

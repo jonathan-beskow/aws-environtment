@@ -2,7 +2,7 @@
 
 Bem-vindo à **BoraShow**, a startup de ingressos que vai sobreviver ao próximo Rock in Bora graças a você (e à AWS). ☁️🎸
 
-Este repositório é um curso de AWS em aulas de **~20 minutos**. Você estuda no Windows e no Mac, alternando: o git leva o código e o progresso de uma máquina para a outra.
+Este repositório é um curso de AWS em aulas de **~30 minutos** (um pouco de teoria, muita prática). Você estuda no Windows e no Mac, alternando: o git leva o código e o progresso de uma máquina para a outra.
 
 ---
 

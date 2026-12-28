@@ -1,7 +1,7 @@
 # Plano do curso: AWS com a BoraShow
 
 **Para quem:** dev Java/Spring que sabe pouco de AWS e quer ficar pronto para usar AWS no trabalho.
-**Formato:** aulas de ~20 minutos. Em dias corridos, uma aula; em dias folgados, várias.
+**Formato:** aulas de ~30 minutos (≈6 de leitura teórica + ≈22 de prática). Em dias corridos, uma aula; em dias folgados, várias.
 **Projeto:** a **BoraShow**, venda de ingressos para shows (Java 25 + Spring Boot 4), que ganha uma peça da AWS a cada módulo.
 **Ambiente:** AWS Emulator oficial, local, sem conta e sem cartão. Windows (Git Bash) e Mac (Terminal).
 **Régua:** o conteúdo cobre o que se espera de um dev na prova AWS Certified Developer – Associate (fazer a prova é opcional).
@@ -10,6 +10,7 @@ Legenda: ✍️ aula escrita · 📋 planejada (escrita um ou dois módulos ante
 
 **Sequência de cada aula:**
 - 🎫 ticket da Dona Cida
+- 📖 base teórica (≈6 min de leitura: o mecanismo por baixo, vocabulário, o que costuma dar errado) + 2 perguntas de leitura
 - ☕ ponte Java
 - ⌨️ mão na massa
 - 💥 quebre de propósito, ou 🏆 desafio
@@ -217,4 +218,4 @@ Alerta de gastos antes de tudo. Depois: MFA, IAM Identity Center, console, deplo
 
 ---
 
-**Total:** cerca de 120 aulas. Com 4 a 5 aulas por semana, são uns 6 meses.
+**Total:** cerca de 120 aulas de ~30 min. Com 4 a 5 aulas por semana, são uns 6 a 7 meses.

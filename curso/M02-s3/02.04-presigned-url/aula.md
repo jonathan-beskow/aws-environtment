@@ -1,6 +1,6 @@
 # 02.04 · URL temporária: presigned URL
 
-> ⏱️ ~20–25 min · 🎯 Mostrar um arquivo de um bucket fechado com um link assinado que vence sozinho, pelo CLI e pelo BoraShow
+> ⏱️ ~30 min (≈7 de leitura + ≈23 de prática) · 🎯 Mostrar um arquivo de um bucket fechado com um link assinado que vence sozinho, pelo CLI e pelo BoraShow
 
 **Antes de começar:** Docker ligado (o teste sobe um Postgres) + emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 02.04`. Confira a conta: `aws sts get-caller-identity --query Account --output text` tem que dar `000000000000`.
 
@@ -12,15 +12,53 @@
 >
 > **Resposta do Rafa:** "Bucket público, só por cima do meu cadáver. Quero um **link com prazo de validade**: o app pede, mostra o banner, e daqui a 10 minutos o link não serve pra mais nada. Se o Cambista Robô copiar, que copie um link morto. E antes que alguém pergunte: multa da LGPD por vazamento custa mais que dez anos de fatura do S3."
 
-## 🎟️ Presigned URL em 3 ideias
+## 📖 Base teórica
 
-- Quem **tem permissão** assina, com a própria chave, um pedido do tipo "deixe baixar **este** objeto até **tal hora**". O resultado é uma URL comum.
-- Quem recebe a URL baixa com um `GET` simples, **sem credencial nenhuma**: a permissão viaja **dentro** da URL.
-- Mudou uma vírgula da URL, ou passou da hora? O S3 recusa.
+### O problema
+O bucket é privado e vai continuar privado. Mas quem baixa o banner é o **navegador** de um fã, que não tem (nem deveria ter) credencial AWS. Precisamos de uma requisição que já chegue **assinada** por alguém da casa, e que valha por pouco tempo.
 
-☕ **Ponte Java:** é um **JWT** de uma requisição só. O "payload" (bucket, chave, validade, quem assinou) vai aberto na URL, e a assinatura (`X-Amz-Signature`) é um HMAC feito com a secret key. O S3 recalcula o HMAC e compara, igual ao seu filtro do Spring Security validando um token.
+### Como funciona por baixo
+Lembra do SigV4 (00.04)? Numa chamada normal, a assinatura vai no cabeçalho `Authorization`. Na presigned URL, **a mesma assinatura vai na query string**:
+1. Quem assina (a app, com o crachá da role) monta o pedido: método `GET`, bucket, chave, data e validade.
+2. O SDK calcula um HMAC-SHA256 desse pedido usando a **secret key**. Tudo **local**: nenhuma chamada à AWS, nem para saber se o objeto existe.
+3. O resultado vira uma URL comum: o caminho do objeto + os parâmetros `X-Amz-*`.
+4. Quem recebe faz um `GET` simples. O S3 lê o ID da chave em `X-Amz-Credential`, busca a secret dela (a AWS conhece as duas metades), **recalcula** o HMAC com o que chegou e compara.
+5. Bateu e está no prazo? Só aí o S3 avalia as policies, **como se o pedido viesse de quem assinou**. A URL não carrega permissão: carrega **identidade** e assinatura.
 
-🎸 **Na língua da BoraShow:** é um **ingresso com QR code**. A portaria (o S3) não quer saber quem está segurando; ela confere a assinatura e a data.
+### Anatomia da URL
+Na AWS real, quebrada em linhas só para ler:
+
+```text
+https://bora-banners.s3.us-east-1.amazonaws.com/publico/eventos/1/banner
+  ?X-Amz-Algorithm=AWS4-HMAC-SHA256
+  &X-Amz-Credential=ASIA.../20261228/us-east-1/s3/aws4_request
+  &X-Amz-Date=20261228T120000Z&X-Amz-Expires=600&X-Amz-SignedHeaders=host
+  &X-Amz-Security-Token=...
+  &X-Amz-Signature=9f3c...
+```
+
+- `X-Amz-Credential` leva só o **ID** da access key (mais data, região e serviço). A secret key **nunca** aparece.
+- `X-Amz-Date` e `X-Amz-Expires` dizem quando a URL foi assinada e por quantos segundos vale; os dois entram no texto assinado.
+- `X-Amz-Security-Token` só aparece quando quem assinou usa credencial **temporária** (uma role).
+- `X-Amz-Signature` é o HMAC: a prova de que alguém com a secret montou **exatamente** este pedido.
+
+### Vocabulário
+| Termo | O que é | Não confunda com |
+|---|---|---|
+| Presigned URL | uma requisição pronta e assinada, que qualquer um executa | URL de bucket público (aberto para todos, sempre) |
+| `S3Presigner` | o "carimbo" do SDK: assina sem fazer rede | `S3Client`, que envia requisições |
+| Secret key | a metade secreta da credencial, usada só no cálculo | access key ID, que viaja na URL |
+| Assinar × autorizar | provar **quem** pediu × decidir se **pode** | a mesma etapa: são momentos diferentes |
+
+☕ **Ponte Java:** é um **JWT** de uma requisição só: o "payload" vai aberto e a assinatura é um HMAC que o servidor recalcula, como o seu filtro do Spring Security validando um token. A diferença: o JWT costuma carregar as *claims*; a URL carrega só **quem** assinou, e as permissões são buscadas na hora.
+
+🎸 **Na língua da BoraShow:** é um **ingresso com QR code**. A portaria (o S3) não quer saber quem está segurando; confere a assinatura, a data e se **quem emitiu** ainda pode deixar entrar ali.
+
+### O que costuma dar errado
+- URL colada no terminal **sem aspas** → o shell interpreta o `&` e o `?`, e a URL chega cortada no S3. Sempre `"$URL"`.
+- `curl: (60)` ou `PKIX` → o cliente não confia no certificado do emulador (00.06): é TLS, acontece antes de qualquer assinatura ser lida.
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -164,7 +202,7 @@ curl -s --cacert "$AWS_CA_BUNDLE" "$URL_CURTA"
   ```
   O `sed 's/.*"url":"//; s/".*//'` recorta o texto: apaga tudo até `"url":"` e depois tudo a partir da próxima aspa. Sobra só a URL. (Guarde esse truque: o boss usa.) Pare a aplicação com `Ctrl+C`.
 - 🟡 Com a aplicação do 🟢 de pé, peça a URL de um evento **sem banner**: `/eventos/42/banner-url`. O BoraShow gera a URL? E o que o `curl` recebe ao usar essa URL? Leia o erro com calma: por que o S3 fala de **`s3:ListBucket`** em vez de dizer "não existe"? (Dica: o que o Cambista Robô aprenderia se o S3 respondesse 404 para quem não pode listar?)
-- 🔴 A Dona Cida quer um link que dure **um mês** para mandar para a imprensa. Gere com `--expires-in 2592000` e baixe com o `curl`. Quem reclama: o CLI ou o S3? Qual é o máximo? E a URL que o BoraShow assina com o crachá da role: ela dura 10 minutos **mesmo** se o crachá vencer antes? (Pense, e confira no `professor.md` depois.)
+- 🔴 A Dona Cida quer um link que dure **um mês** para mandar para a imprensa. Gere com `--expires-in 2592000` e baixe com o `curl`. Quem reclama: o CLI ou o S3? Qual é o máximo? E a URL que o BoraShow assina com o crachá da role: ela dura 10 minutos **mesmo** se o crachá vencer antes? (Pense, e depois pergunte ao professor.)
 
 ## ✅ Verificar
 
@@ -177,7 +215,7 @@ bash scripts/verificar.sh 02.04
 ## 🧠 3 perguntas
 
 1. O estagiário sugeriu assinar as URLs com a chave do **admin**, "pra nunca mais dar AccessDenied". Por que o Rafa vetaria? (Pense: de quem é a permissão que a URL usa?)
-2. A role gerou uma URL para um bucket onde ela não tinha permissão, sem erro nenhum. Quando a permissão é conferida, e por quê?
+2. Um colega escreve um teste: gerar a URL temporária de `publico/eventos/42/banner` (que não existe) e esperar uma exceção do `presignGetObject`. Preveja: o teste passa? Por quê, e em que momento o problema apareceria de verdade?
 3. O Cambista Robô copiou uma URL válida do app. O que ele consegue fazer com ela, e por quanto tempo? Que parte da URL ele **não** consegue mudar?
 
 ## 📦 Commit

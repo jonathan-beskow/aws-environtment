@@ -1,5 +1,21 @@
 # 02.04 · Notas do professor
 
+## 📖 Leitura (antes da mão na massa)
+
+**O que o aluno precisa tirar da leitura:**
+- Presigned URL = a assinatura SigV4 de sempre, só que na **query string**, calculada **localmente** (HMAC com a secret key, sem chamar a AWS). A secret nunca aparece na URL, só o ID da chave.
+- A URL carrega **identidade**, não permissão: o S3 recalcula a assinatura e avalia o `GET` **como quem assinou**, na hora do download.
+- Data e validade entram no texto assinado. A Base **não** diz mais o que acontece ao mexer na URL, o máximo de validade nem a relação com o crachá: isso é descoberto no 💥 e no 🔴.
+
+**Pergunta 1 (lacuna, 3 lacunas).** "Complete: a presigned URL leva a assinatura na ____, em vez do cabeçalho `Authorization`. Ela é calculada ____ (com ou sem chamar a AWS?). Quem baixa usa a permissão de ____."
+- Esperado: query string; localmente, sem chamar a AWS; quem assinou.
+- Erro provável: "de quem baixa" na terceira. Se errar, use o JWT da leitura: "o seu filtro do Spring sabe quem é o usuário olhando o quê?".
+
+**Pergunta 2 (previsão, uma parte).** "O Cambista Robô pega uma URL válida de 10 minutos e troca `X-Amz-Expires=600` por `604800`. Preveja: o que o S3 faz, e por quê?"
+- Esperado: **recusa**. A validade entra no texto assinado; o S3 recalcula o HMAC com o `604800` que chegou, e ele não bate com o `X-Amz-Signature` (o `Code` será `SignatureDoesNotMatch`, que ele vai ver no Ataque 1; não exija o nome agora).
+- Erro provável: "funciona por uma semana" (achar que o S3 só lê o número) ou "dá expirado". Pergunte: "o `X-Amz-Expires` entrou ou não na conta do HMAC?".
+- Os checkpoints do passo 1 (achar as partes da URL) e do passo 2 (gerar para bucket sem permissão) viram **aplicação** da leitura: deixe ele prever antes de rodar.
+
 ## Gabarito: AwsConfig (final do M02 até aqui)
 ```java
 package br.com.borashow.infra;
@@ -205,7 +221,7 @@ Resposta do endpoint (testado): `{"url":"https://127.0.0.1:9297/bora-banners/pub
 - **🟡 (testado):** o BoraShow gera a URL normalmente (assinar não confere se o objeto existe). O download dá `AccessDenied ... is not authorized to perform: s3:ListBucket on resource: "arn:aws:s3:::bora-banners"`. É comportamento **da AWS real**: para quem **não pode listar** o bucket, objeto inexistente vira 403, não 404. Senão o Cambista Robô descobriria quais chaves existem testando nomes (`/eventos/43`, `/eventos/44`...). Quem tem `s3:ListBucket` recebe `NoSuchKey` (404). Melhoria possível: o endpoint fazer um `s3.headObject` antes e devolver 404 para evento sem banner.
 - **🔴 (testado em parte):** o CLI gera a URL sem reclamar; quem recusa é o S3: `AuthorizationQueryParametersError: X-Amz-Expires must be less than a week (in seconds); that is, the given X-Amz-Expires must be less than 604800 seconds`. Máximo: **7 dias** (604800 s), e só com credencial de longo prazo (usuário IAM). Com credencial **temporária** (a role), a URL para de funcionar quando o **crachá** vence, mesmo que o `X-Amz-Expires` diga mais (comportamento da AWS real; não testado no emulador, porque o crachá mínimo é de 15 min). O `StsAssumeRoleCredentialsProvider` renova o crachá alguns minutos antes de vencer, então uma URL de 10 min pode ser assinada com um crachá que vence antes dela. Em produção: sessão bem maior que a validade da URL. Link de um mês para a imprensa não é caso de presigned URL (CloudFront, ou um prefixo público de propósito, decisão do Rafa).
 - **P1:** a URL empresta a permissão de **quem assinou**: o S3 avalia o GET como se fosse ele. Assinada pelo admin, qualquer URL que vazar (ou que um bug gere com a chave errada, ex.: `rascunhos/lineup-secreto.txt`) abre **qualquer** objeto da conta. Assinada pela role, o estrago máximo é o que a role pode. Menor privilégio vale também para quem assina. (E chave de admin dentro da aplicação já é um problema por si só.)
-- **P2:** no **download**, pelo S3. Assinar é só matemática local (HMAC com a secret key), sem rede; por isso não tem como conferir nada na hora de gerar.
+- **P2 (aplicação):** o teste **falha**: o `presignGetObject` não lança nada, porque assinar é só matemática local (HMAC com a secret key), sem rede; ele nem sabe se o objeto existe (nem se quem assina pode ler). O problema só aparece no **download**, quando o S3 responde (403 `ListBucket` para quem não pode listar, como no 🟡; ou 404 `NoSuchKey` para quem pode). Se o colega quer 404 na API, o serviço precisa perguntar ao S3 antes (`s3.headObject`). Se o aluno disser "passa, dá `NoSuchKey`", pergunte: "o `presignGetObject` fez alguma requisição?".
 - **P3:** baixar **aquele** objeto, só com `GET`, até a hora do `X-Amz-Expires` (ou até o crachá de quem assinou vencer). Ele não consegue mudar nada do que foi assinado: bucket, chave, validade, método, credencial. Por isso a validade é curta: URL vazada vira link morto logo.
 
 ## Escada de dicas por passo

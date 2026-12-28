@@ -1,5 +1,22 @@
 # 02.08 · Notas do professor
 
+## 📖 Leitura (antes da mão na massa)
+
+A Base teórica do boss é uma **revisão-síntese** (~30 linhas, ~450 palavras), sem conceito novo. Ela não entrega as respostas da Fase 1 (a pegadinha do `banner-url`) nem dos ✋ da Fase 4 e da Fase 5: não adiante.
+
+**O que o aluno precisa tirar da leitura:**
+- As 5 camadas (identidade → policy da role → bucket policy/BPA → presigned URL → versionamento/lifecycle) respondem perguntas **diferentes**; nenhuma substitui as outras.
+- A ordem de uma requisição: assinatura/prazo → Deny explícito em qualquer policy → Allow → a chave existe na versão atual (sem `s3:ListBucket`, chave inexistente dá 403, não 404; testado no emulador).
+- Menor privilégio parte do **uso real** e corta por **prefixo**; muda por **versão** de policy; prova-se no simulador lembrando que ele só vê a identidade.
+
+**Pergunta 1 (lacuna, 3 lacunas).** "Complete: o que a app pode fazer está na ____ (identity-based); a ____ barra `rascunhos/` mesmo que alguém alargue a role amanhã; e se alguém **com** permissão apagar sem querer, quem salva é o ____."
+- Esperado: policy da role (`borashow-app-s3`); bucket policy (resource-based, Deny); versionamento.
+- Erro provável: "bucket policy" na última (a Dona Cida é admin: a bucket policy nega só para a role). Pergunte: "a Dona Cida estava na lista da porta?".
+
+**Pergunta 2 (previsão, uma parte).** "Depois da policy nova (sem nada de `rascunhos/`), você roda o simulador para a role lendo `rascunhos/lineup-secreto.txt`, **sem** `--resource-policy`. Preveja: `allowed`, `implicitDeny` ou `explicitDeny`? Por quê?"
+- Esperado: **`implicitDeny`**. Sem `--resource-policy` o simulador só vê as policies da role, e nenhuma dá `Allow` ali; o `explicitDeny` da bucket policy só aparece se você entregá-la (02.05). Na requisição de verdade, o S3 junta as duas e o resultado é `explicit deny`.
+- Erro provável: `explicitDeny` ("a bucket policy está aplicada"). É exatamente a armadilha do passo 8 da 02.05 e o ✋ da Fase 3: se ele acertar aqui, na Fase 3 só confirme.
+
 ## Fase 1: respostas
 1. Hoje: `s3:GetObject` + `s3:PutObject` em `bora-banners/*`. Estragos: sobrescrever o `publico/rock-in-bora.svg` (pichação do site, ou trocar por um banner com link de ingresso falso), gravar lixo/arquivos enormes em qualquer prefixo (fatura), sobrescrever o `rascunhos/lineup-secreto.txt` e, sem a bucket policy da 02.05, **ler** o line-up secreto e vender o spoiler. Ele **não** consegue apagar nem listar (não há `DeleteObject`/`ListBucket`): bom ponto para elogiar a 01.05.
 2. Tabela:
@@ -182,7 +199,7 @@ O Put: `AccessDenied ... assumed-role/borashow-app/cambista is not authorized to
 Badge 🗂️ "Guardião dos Banners". Atualize o PROGRESSO.md com o M02 concluído. Perguntas para a **pilha de revisão**: "Por que o bucket não precisa ser público para o banner aparecer?", "Qual a diferença entre `implicitDeny` e `explicitDeny`?", "Por que Glacier não serve para o banner do show de amanhã?".
 
 ## Notas técnicas
-- Tempo: ~32 min (Fase 1: 4, Fase 2 com a app subindo: 7, Fase 3: 5, Fase 4: 5, Fase 5: 4, mais ticket, quiz, verificar e fechamento). Cortes feitos: app sobe na Fase 2 (espera escondida), 🐚 do `VAR=valor` removido (4ª repetição), ✋ "de quem é a permissão" removido (P1 da 02.04 e quiz 2).
+- Tempo: ~40 min no total (≈5 de leitura + 2 perguntas de leitura + as fases). As fases somam ~32 min (Fase 1: 4, Fase 2 com a app subindo: 7, Fase 3: 5, Fase 4: 5, Fase 5: 4, mais ticket, quiz, verificar e fechamento). Cortes feitos: app sobe na Fase 2 (espera escondida), 🐚 do `VAR=valor` removido (4ª repetição), ✋ "de quem é a permissão" removido (P1 da 02.04 e quiz 2).
 - Opcional, se sobrar tempo (defesa em profundidade + rollback): volte a default para a v1 (`set-default-policy-version`), rode a linha do `rascunhos/` **com** `--resource-policy file://infra/s3/bora-banners-policy.json`, veja o `explicitDeny`, e volte para a versão nova.
 - Verificar: o "banner principal recuperado" passa mesmo se o aluno não fizer a Fase 5 (o banner vem da 02.06). Não há como distinguir: apagar o marcador remove o marcador do histórico. Confie no checkpoint.
 - Verificar: confere arquivo (sem `s3:*`, com `publico/eventos/`), que a default **não** é a `v1` e não tem `s3:*`, a matriz pelo simulador (um recurso por chamada), a policy ainda anexada à role, o banner do evento 1 (`image/svg+xml`), o banner principal visível e o versionamento ligado. O upload **pela app** não é distinguível de um upload pelo CLI no S3; confie no checkpoint.

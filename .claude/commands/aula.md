@@ -16,7 +16,10 @@ Faça nesta ordem:
    - **nunca** rode o `gabarito.sh` da aula atual nem o `restaurar.sh` de uma aula posterior.
 4. Diga ao aluno, em 2 ou 3 linhas, onde ele parou e o que falta.
 5. Pergunte quanto tempo ele tem hoje.
-6. Faça 1 ou 2 perguntas da pilha de revisão (se houver). Depois conduza a aula pelo `aula.md`, usando o `professor.md`.
+6. Faça 1 ou 2 perguntas da pilha de revisão (se houver).
+7. **Leitura antes da prática** (aula nova, ou retomada em que as perguntas de leitura ainda não foram feitas): peça, com o caminho exato:
+   > "Abra `curso/<módulo>/<aula>/aula.md`, leia o 🎫 ticket e a 📖 Base teórica (≈6 min) e me avise quando terminar."
+   Espere o aluno voltar e faça as **2 perguntas de leitura** do `professor.md` (seção 📖 Leitura). Só então conduza a ⌨️ mão na massa pelo `aula.md`, usando o `professor.md`.
 
 Lembre: o aluno digita os comandos e o código; você explica, confere e dá dicas pela escada de dicas.
 

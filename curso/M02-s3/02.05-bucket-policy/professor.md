@@ -1,8 +1,21 @@
 # 02.05 · Notas do professor
 
+## 📖 Leitura (antes da mão na massa)
+
+**O que o aluno precisa tirar da leitura:**
+- Identity-based mora na identidade ("o que **eu** posso"); resource-based mora no recurso ("**quem** pode mexer em mim") e por isso **precisa** de `Principal`.
+- A decisão junta as duas: Deny em qualquer uma vence; na mesma conta, Allow em qualquer uma basta; entre contas, precisa das duas.
+- Block Public Access é uma trava **acima** das policies (4 configurações, conta × bucket, vale a mais restritiva): recusa gravar policy pública, até para o admin.
+
+**Pergunta 1 (lacuna; era o "Relâmpago" da versão antiga).** "No M01 você já escreveu uma resource-based policy sem saber: a ____ da role `borashow-app`. O recurso dela é ____, e o `Principal` diz ____."
+- Esperado: **trust policy** (01.05); a própria **role**; **quem pode assumir** a role.
+- Erro provável: "a `borashow-app-s3`" (essa é identity-based, anexada à role, e não tem `Principal`). Dica: "onde você escreveu quem pode **entrar** na role?".
+
+**Pergunta 2 (previsão, uma parte; era o "Pare e pense").** "A role tem `Allow s3:GetObject` em `bora-banners/*`. A bucket policy tem `Deny s3:GetObject` em `bora-banners/rascunhos/*` para a role. Preveja: a role consegue ler `publico/banner-rock.txt`?"
+- Esperado: **sim**. O `Deny` só casa com `rascunhos/*`; em `publico/` nada nega, e o `Allow` da role vale. (O caso do line-up, negado, ele já deduz da regra da 01.04; o passo 7 prova os dois.)
+- Erro provável: "não", achando que a bucket policy "fecha o bucket" ou que também precisaria de um `Allow` nela. Pergunte: "o `Resource` do Deny pega `publico/`?".
+
 ## Respostas
-- **Relâmpago:** a **trust policy** da role `borashow-app` (01.05). O recurso é a própria role; o `Principal` diz quem pode assumi-la. Se o aluno não lembrar, pergunte: "onde você escreveu quem pode **entrar** na role?".
-- **Pare e pense (ponte):** o Deny da bucket policy ganha. A AWS junta identity-based + resource-based e aplica a regra da 01.04: Deny explícito casou → negado, fim. Não importa que o Allow esteja "do outro lado".
 - **Passo 1:** `arn:aws:sts::000000000000:assumed-role/borashow-app/cambista-robo`. O nome da sessão aparece nas mensagens de erro e na auditoria (bom para o humor e para fixar a 01.05).
 - **Passo 2:** imprime `line-up secreto 2028`. A policy `borashow-app-s3` (01.05) dá Get em `bora-banners/*`, e `*` inclui `rascunhos/`.
 - **Passo 3:** `BlockPublicAcls`, `IgnorePublicAcls`, `BlockPublicPolicy`, `RestrictPublicBuckets`, todas `true`.
@@ -20,7 +33,7 @@
 - **🟡 (grupo no Principal):** `MalformedPolicy: Invalid principal in policy` (igual à AWS real). Grupo não é identidade que faz requisição: ninguém "é" o grupo; o pedido chega assinado por um usuário ou por uma sessão de role. Grupo serve só para **carregar policies de identidade**. Para pegar todos os produtores na bucket policy, listaríamos os usuários (ou, melhor, daríamos uma role a eles).
 - **🔴:** com o Allow extra: `ls publico/` funciona; `ls rascunhos/` → explicit deny; mas `ls s3://bora-banners --recursive` (e até `ls s3://bora-banners/`) mostra `rascunhos/` e o **nome** `lineup-secreto.txt`. O `Condition` olha o **pedido** (o prefixo pedido), não a **resposta**: um pedido sem prefixo não casa com `rascunhos/*`. O conteúdo continua protegido (GetObject negado), mas o nome vaza. Acrescentar `"rascunhos"` (sem barra) à lista **não** resolve: qualquer prefixo mais curto (`r`, `ras`) também não casa e lista o line-up (o `--prefix publ` da 02.02 ensinou isso). Conserto robusto: **inverter a lógica**, negar `ListBucket` **a menos que** o prefixo seja `publico/*`: `"Condition": { "StringNotLike": { "s3:prefix": "publico/*" } }`. Com operador **negado**, chave ausente (listagem sem prefixo) conta como "não casa com `publico/*`", e o Deny vale. Testado no emulador em 2026-12-21 (com Allow de `ListBucket` na bucket policy): `publico/` lista; `r`, `ras`, `rascunhos`, `rascunhos/`, sem prefixo e `--recursive` dão `explicit deny`. Com `StringLike ["rascunhos", "rascunhos/*"]`, o `--prefix ras` ainda listava o line-up. Verificar: o aluno precisa ter tirado o statement extra? Não é obrigatório para o verificar, mas peça (o 02.08 parte do gabarito).
 - **P1:** amanhã alguém pode alargar a policy da role (ou anexar outra, ou um dev esperto trocar `rascunhos/` por `*`); o Deny no bucket continua valendo, porque mora **no recurso**, fora do alcance de quem mexe na role, e Deny vence. Precisa de `Principal` porque a bucket policy não está "presa" a nenhuma identidade: tem que dizer **a quem** ela se aplica. (Identity-based mora no usuário/grupo/role e responde "o que eu posso"; resource-based mora no recurso e responde "quem pode mexer em mim".)
-- **P2:** negado (`explicitDeny`). Regra da 01.04: Deny explícito vence qualquer Allow, de qualquer policy (identidade ou recurso).
+- **P2 (aplicação, outra conta):** **não** consegue ainda. Entre contas, a requisição precisa de `Allow` dos **dois** lados: a bucket policy da BoraShow deixa entrar (feito), mas a **agência** precisa dar à própria role uma policy de identidade com `s3:GetObject` em `arn:aws:s3:::bora-banners/publico/*` (deixar sair). Quem faz: a agência, na conta dela; a BoraShow não tem como mexer lá. Contraste com o 🔴 de hoje (mesma conta: o `Allow` na bucket policy bastou). Erro provável: "consegue, a bucket policy liberou" (aplicar a regra da mesma conta) ou responder sem o **quem**.
 - **P3:** evita que um erro (ou um pedido "prático") exponha o bucket para a internet inteira; mesmo o admin precisa desligar a trava conscientemente. Banner público: URL temporária (02.04) ou, na vida real, CloudFront na frente do bucket fechado.
 
 ## Gabarito: infra/s3/bora-banners-policy.json
@@ -48,7 +61,7 @@
 ```
 
 ## Escada de dicas
-- **Pare e pense:** 1. "Qual regra da 01.04 decide entre Allow e Deny?" 2. "Importa em **qual** policy o Deny está escrito?" 3. Deny explícito casou → negado, venha de onde vier.
+- **Leitura, pergunta 2 (antigo Pare e pense):** 1. "Qual regra da 01.04 decide entre Allow e Deny?" 2. "Importa em **qual** policy o Deny está escrito?" 3. Deny explícito casou → negado, venha de onde vier.
 - **Passo 1 (assume-role):** 1. "Que `Arn` apareceu?" 2. "Rode só o `aws sts assume-role ...` sem o `read`: deu erro?" 3. Se der `AccessDenied` em `sts:AssumeRole`, a trust não tem o `user/emulator` (a 01.06 colocou): `bash scripts/restaurar.sh 02.05` reaplica.
 - **Passo 5 (lacunas):** 1. "Que ação é 'listar'? Qual ARN ela usa?" 2. "Volte no `produtores-leitura.json` da 01.03." 3. `"Action": "s3:ListBucket"`, `"Resource": "arn:aws:s3:::bora-banners"` (sem `/*`).
 - **Passo 6 (`MalformedPolicy`):** 1. "O que a mensagem diz exatamente?" 2. `python -m json.tool infra/s3/bora-banners-policy.json` (no Mac pode ser `python3`) 3. Suspeitos: vírgula entre statements, `Resource` com `/*` no `ListBucket` (`Action does not apply to any resource(s) in statement`), `Principal` com typo no ARN (`Invalid principal`).

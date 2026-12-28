@@ -1,6 +1,6 @@
 # 01.06 · A BoraShow assume uma role
 
-> ⏱️ ~20 min · 🎯 Fazer a aplicação Spring trabalhar com credenciais temporárias de uma role, renovadas sozinhas
+> ⏱️ ~30 min (≈6 de leitura + ≈24 de prática) · 🎯 Fazer a aplicação Spring trabalhar com credenciais temporárias de uma role, renovadas sozinhas
 
 **Antes de começar:** emulador + `source scripts/ambiente.sh` + `bash scripts/restaurar.sh 01.06`.
 
@@ -10,17 +10,55 @@
 >
 > "Ontem o crachá foi no terminal. Hoje é a aplicação: a BoraShow tem que falar com a AWS **como a role `borashow-app`**, e não como admin. E o crachá expira, hein: quero que ela renove sozinha."
 
-## ☕ Ponte Java
+## 📖 Base teórica
 
-No SDK, "de onde vêm as credenciais" é um objeto: o **`AwsCredentialsProvider`**. Até agora usamos o padrão (`DefaultCredentialsProvider`), que lê o ambiente.
+### O problema
+Na 01.05 o crachá foi pedido à mão e morre em ~1 hora. A aplicação fica de pé por dias: alguém precisa pedir o crachá, guardar, e pedir outro **antes** de vencer, sem derrubar nenhuma requisição. No SDK, esse "alguém" é um **credentials provider**.
 
-O **`StsAssumeRoleCredentialsProvider`** faz o que você fez à mão na aula passada (`assume-role`) e **pede um crachá novo sozinho quando o atual está perto de expirar**. Para o resto do código, nada muda: é só outro provider injetado no cliente.
+### Como funciona por baixo
+Todo cliente do SDK tem um `AwsCredentialsProvider` (uma interface com `resolveCredentials()`). A cada requisição, o cliente pede credenciais ao provider, assina com elas (SigV4, 00.04; o `SessionToken` vai junto) e envia. Até agora o provider era o `DefaultCredentialsProvider`: a cadeia da 00.07.
+
+O `StsAssumeRoleCredentialsProvider` responde ao `resolveCredentials()` assim:
+
+1. Na primeira vez, usa um `StsClient` **de base** (com as credenciais do ambiente, aqui `user/emulator`) para chamar `AssumeRole`.
+2. Guarda o trio em **cache**, junto com o `Expiration`.
+3. Nas chamadas seguintes, devolve o cache: nenhuma ida ao STS.
+4. Quando falta pouco para expirar (uma margem de alguns minutos), chama `AssumeRole` de novo e troca o cache. Por padrão, quem faz isso é a própria thread da requisição que percebeu (existe uma alternativa: é o 🔴 de hoje).
+
+Para o resto do código nada muda: é só outro provider injetado no cliente.
 
 ```
-[credenciais do ambiente] --assume-role--> [crachá temporário da borashow-app] --> StsClient (e depois S3Client, SqsClient...)
+[credenciais do ambiente] --AssumeRole--> [crachá da borashow-app, em cache] --> StsClient (depois S3Client, SqsClient...)
 ```
 
-> 🏭 **Antes que você pergunte: é assim em produção?** Normalmente **não**. No ECS, na Lambda ou no EC2, a AWS já entrega as credenciais da role da aplicação direto para o `DefaultCredentialsProvider`, sem código nenhum. O `StsAssumeRoleCredentialsProvider` serve quando a aplicação precisa "virar" **outra** role, por exemplo para acessar outra conta. Aqui ele nos deixa ver o mecanismo funcionando.
+☕ **Ponte Java:** é o `OAuth2AuthorizedClientManager` do Spring Security: guarda o access token e busca outro antes de vencer, sem o seu `RestClient` saber. Ou um `@Cacheable` com TTL que se recarrega sozinho.
+
+### Vocabulário
+| Termo | O que é | Não confunda com |
+|---|---|---|
+| `AwsCredentialsProvider` | "quem me dá credenciais"; o cliente pergunta a cada requisição | as credenciais em si (`AwsCredentials`) |
+| `StsAssumeRoleCredentialsProvider` | chama `AssumeRole`, guarda em cache e renova | o `assume-role` do CLI: uma vez só, sem renovar |
+| Credenciais de base | as que **pedem** o crachá; precisam estar no `Principal` da trust | as credenciais da role, que **usam** o crachá |
+
+### Em produção: crachá sem arquivo nem código
+Lembra da cadeia padrão (00.07)? Ela tem elos de container e de EC2. As duas últimas existem para isto. A plataforma assume a role da aplicação, entrega e renova o crachá:
+
+| Onde roda | Como a role chega | Posição na cadeia |
+|---|---|---|
+| Lambda | variáveis `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` no ambiente da função | variáveis |
+| ECS (task role) | endpoint HTTP local do agente (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, em `169.254.170.2`) | container |
+| EC2 (instance profile) | Instance Metadata Service, em `169.254.169.254` | EC2 |
+
+Em todos, o `DefaultCredentialsProvider` acha sozinho. Por isso, em produção, o `StsAssumeRoleCredentialsProvider` fica para "virar **outra** role" (outra conta, permissão extra pontual). Aqui ele nos deixa ver a engrenagem.
+
+### O que costuma dar errado
+| Sintoma | Causa |
+|---|---|
+| `StsException` ... `AccessDenied` ao usar a AWS | as credenciais **de base** não estão na trust da role |
+| a app responde `user/emulator` mesmo "com role" | o ARN da role não chegou à propriedade: o bean caiu no `DefaultCredentialsProvider` |
+| `ExpiredToken` depois de ~1 h | alguém guardou o trio "na mão", fora de um provider que renova |
+
+> ✋ **Terminou a leitura?** Volte ao chat e avise o professor: ele vai te fazer 2 perguntas rápidas antes da mão na massa.
 
 ## ⌨️ Mão na massa
 
@@ -113,9 +151,9 @@ bash scripts/verificar.sh 01.06
 
 ## 🧠 3 perguntas
 
-1. O que o `StsAssumeRoleCredentialsProvider` faz que o `assume-role` do terminal não fazia?
-2. Por que a trust policy precisou incluir o `user/emulator`?
-3. A BoraShow vai rodar no ECS. De onde vêm as credenciais dela, e você vai precisar do código de hoje?
+1. No módulo de S3 você vai criar um `S3Client` que recebe o **mesmo** bean `credenciaisAws` do `StsClient`. Com a app usando os dois clientes durante 40 minutos, quantas vezes ela chama o `AssumeRole`?
+2. O Rafa quer que a app, rodando com `BORA_ROLE_ARN`, também consiga listar os usuários do IAM. Onde entra o `iam:ListUsers`: na policy do `user/emulator`, na trust ou na permission policy da role?
+3. A BoraShow vai para o ECS, e a task role dela já é a `borashow-app`. Alguém esquece `BORA_ROLE_ARN` apontando para a `borashow-app` na configuração de produção. O que acontece quando a app tenta falar com a AWS?
 
 ## 📦 Commit
 
