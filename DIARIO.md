@@ -22,3 +22,4 @@ A cada 3 aulas, o professor lê essas colunas e propõe ajustar o tamanho da Bas
 | 00.04 | aprendi a observar quais mensagens de erro sao mostradas no cli | - | - |
 | 00.05 | trabalhando com excecoes, mexendo mais a fundo no ambiente, aula mais focada no java | - | - |
 | 00.06 | aula mais complexa sobre acessos, certificados e permissoes | (sem Base teórica ainda) | aulas um pouco maiores; explicar antes conceitos como certificados; mais contexto, sem perder a mão na massa; pedir para ler a teoria do arquivo da aula antes de começar |
+| 00.07 | aula que coloquei a mão na massa no lado do java para ler credenciais da aws mas tamb~m fiquei confusos com pontos e elos achei um pouco complicado espero no futuro entender mais |

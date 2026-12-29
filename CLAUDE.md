@@ -177,6 +177,8 @@ O aluno não deve abrir os `professor.md` (é o gabarito). Se ele abrir, tudo be
 
 ## 8. Criando aulas novas
 
+> **Prioridade do aluno (feedback 2026-12-29, após a 00.07):** ele quer dominar o **core** — o que um engenheiro de fato usa no dia a dia (ex.: `aws sts get-caller-identity` "grudou" de primeira). Os "acessórios" (flags, utilitários, conceitos de infra abstrata como a cadeia de credenciais) são bem-vindos **a serviço do core**, não como protagonistas. Ao criar/revisar aula: ponha o comando/habilidade central em primeiro plano; faça a prática **repetir e reutilizar** os comandos-core das aulas anteriores (não só introduzir e abandonar); sinalize quando algo "vai aparecer de novo". Ele aceita conceitos mais abstratos desde que **voltem na prática** depois. O próprio aluno vê IAM (M01) como mais "core" — capitalizar.
+
 Os módulos são escritos sob demanda, um ou dois à frente do aluno. Processo:
 1. Leia o módulo em `PLANO-DO-CURSO.md` e o que o aluno já fez (`PROGRESSO.md`, `DIARIO.md`, código atual).
 2. **Teste no emulador** todos os comandos da aula antes de escrever.

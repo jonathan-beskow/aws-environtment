@@ -1,23 +1,23 @@
 # Progresso
 
-**Nível:** 🐣 Estagiário · **XP:** 850 / 1.500
+**Nível:** 🐣 Estagiário · **XP:** 950 / 1.500
 
 ## 📍 Estado atual
 _(o Professor Claude atualiza este bloco no fim de TODA sessão, mesmo no meio de uma aula, antes do commit)_
 
-- **Aula atual:** 00.07, Clientes da AWS como beans
+- **Aula atual:** 01.01, Usuários e grupos (início do módulo IAM)
 - **Status:** não iniciada
 - **Onde parou:** -
 - **Pendências do verificar:** -
 - **Perguntas de leitura:** não feitas
 - **Perguntas finais:** não feitas
-- **Última sessão:** 2026-12-28 (máquina: Mac), 00.06 concluída
+- **Última sessão:** 2026-12-29 (máquina: Windows), 00.07 concluída
 - ✅ O bloqueio do `commons-codec` no Mac (JFrog da empresa) foi resolvido na 00.05: `<commons-codec.version>1.23.0</commons-codec.version>` nas `<properties>` do `pom.xml`. Se o Windows reclamar de algo parecido, é a mesma família de erro.
 
 > Status possíveis: `não iniciada` · `em andamento` · `concluída`. Uma aula só fica `concluída` quando o `verificar.sh` dá tudo ✅ **e** as 3 perguntas foram feitas. Aí a "Aula atual" passa para a próxima, com status `não iniciada`.
 
 ## Módulos
-- [ ] M00: Boas-vindas e laboratório (6/7)
+- [x] M00: Boas-vindas e laboratório (7/7)
 - [ ] M01: IAM (0/7)
 
 ## Aulas
@@ -29,6 +29,7 @@ _(o Professor Claude atualiza este bloco no fim de TODA sessão, mesmo no meio d
 | 00.04 | 2026-12-21 | Mac | ✅ 3/3 | P1 ✅, P2 ❌, P3 ✅ | 4 | 🟢 (🟡 escrito pelo professor a pedido) | 100 |
 | 00.05 | 2026-12-27 | Mac | ✅ 2/2 | P1 parcial, P2 parcial, P3 ✅ | 3 | - | 100 |
 | 00.06 | 2026-12-28 | Mac | ✅ 5/5 | P1 parcial, P2 parcial, P3 ❌→✅ (após previsão) | 1 | - | 100 |
+| 00.07 | 2026-12-29 | Windows | ✅ 5/5 | P1 parcial, P2 ✅, P3 (a) corrigida/(b) após dica | ~3 | - | 100 |
 
 ## Pilha de revisão
 _(perguntas que você errou voltam aqui e aparecem nos aquecimentos)_
@@ -50,6 +51,8 @@ _(perguntas que você errou voltam aqui e aparecem nos aquecimentos)_
 - (00.06) Por que endpoint/credenciais fora do código? → o **mesmo artefato** roda em qualquer ambiente sem recompilar e não vaza infra/segredo. Respondeu só "mudo o assert".
 - (00.06) `PKIX path building failed` × credencial inválida → PKIX = Java **não confia no certificado** (falha no handshake HTTPS, nem chega na AWS); chave errada = HTTPS ok, a **AWS responde** erro de identidade. Confundiu "chave" com "certificado".
 - (00.06) Sem `AWS_ENDPOINT_URL`, o SDK quebra? → não: cai no **endpoint oficial da AWS** (achou que "nada" aconteceria).
+- (00.07) **Cadeia de credenciais** (6 elos, "o 1º que responde ganha"): relatou achar difícil, pediu para reforçar aos poucos. Na máquina ganha o **elo 4** (arquivo, `AWS_SHARED_CREDENTIALS_FILE`); no **ECS**, elo 5 (task role). Pegadinha-chave: um `AWS_ACCESS_KEY_ID` esquecido é o **elo 2** e **vence a role** (elo 2 > elo 5) → conta/permissões erradas; é o que o `/infra/quem-sou-eu` denuncia. (Volta de verdade em 01.05/01.06, roles = elos 5 e 6.)
+- (00.07) Por que o cliente do SDK é **bean** (uma vez), não `create()` por requisição? → **caro de criar + thread-safe**; tem **pool HTTP** e paga **handshake TLS** na 1ª chamada (ponte: `HikariDataSource`, 00.05). Deu só o motivo "memoriza a credencial"; faltou o pool/TLS. Relatou achar complexo.
 
 ## Badges
 _(ainda nenhuma)_
@@ -63,4 +66,5 @@ _(o Professor Claude anota aqui como você aprende melhor: ritmo, onde trava, o 
 - 2026-12-21 (00.04, 1ª sessão no Mac): setup do Mac feito (AWS CLI via brew, imagem do emulador construída; este Mac **não** tem `~/.aws/`). Previsões rápidas e certas (classifica 🖥️/☁️ bem, ligou `--overwrite` à 00.02 sozinho). Continua respondendo em fragmentos e pulando itens de perguntas com várias partes: cobrar item por item. Pediu para o professor escrever a colinha (`meus-erros.md`): escrito a pedido, com o 🟡 sem XP. Na próxima, pedir que ele complete a colinha com as próprias palavras. Recusou rodar o comando "sem credenciais" no Mac de trabalho, por cautela: ótimo instinto, elogiado.
 - ✅ Manutenção do curso feita em 2026-12-21 (achado na 00.04): (a) o `aula.md` da 00.04 manda abrir terminal sem `ambiente.sh`, o que contraria a regra do CLAUDE.md; trocar pela versão segura `AWS_SHARED_CREDENTIALS_FILE= aws sts get-caller-identity`. (b) O AWS CLI 2.44 mostra erros locais como `An error occurred (ParamValidation)`, com parênteses; a resposta da P1 no `professor.md` ("nenhum código entre parênteses") ficou desatualizada: a pista certa é ter ou não `when calling the X operation`.
 - 2026-12-27 (00.05, Mac): rodou a app e os testes pelo IntelliJ em vez do `./mvnw`; o verificar pegou a diferença (commons-codec bloqueado pelo JFrog só no Maven do terminal) e ele corrigiu o `pom.xml` sozinho, sem pedir dica. Mas não explicou o porquê, e a explicação veio vaga ("variáveis de ambiente"). Ignorou o aquecimento 3x e pulou partes de perguntas compostas (P1: "nos testes"). Responde o "o quê"; o "porquê" só sai com perguntas de previsão ("o que acontece com a 11ª requisição?"). Isso funcionou melhor que pedir "explique". Errou o papel do `@Valid` 2x: Spring "mágico" é um ponto cego, então vale ponte explícita nas aulas de SDK/beans (00.06/00.07).
+- 2026-12-29 (00.07, Windows): 1ª aula com Base teórica lida de verdade — relatou achá-la "meio difícil" mas seguiu. Perguntas de leitura: errou a P1 (disse "quebra no boot", confundiu com a conexão do banco), destravou com a pergunta de previsão "ninguém chamou ainda → procurou credencial?"; **acertou as 3 lacunas da P2** (eu/servidor/certificado) — o ponto cego da 00.06 (credencial × certificado) **fixou**. Mão na massa: esqueceu o `@RequestMapping("/infra")` (corrigiu após pista) e pôs o teste no pacote `infra` → IDE importou o `TestcontainersConfiguration` errado de biblioteca (o do projeto é package-private); foi o momento de ensino planejado, corrigiu com dica. Usou outro Claude para responder o checkpoint dos elos ("elo 4") sem entender — reexpliquei, ainda não encaixou; **ele pediu para reforçar a cadeia aos poucos no dia a dia** em vez de forçar agora. Padrão mantido: dá o "o quê", o "porquê" sai com previsão/lacuna. Conceitos de infra abstrata (cadeia de credenciais, pool/TLS do bean) continuam pesados — tratar como revisão espaçada, não bloquear a aula. Pediu ajuda para instalar as extensões de Java no VS Code (editor atual não preparado) — combinado fazer após fechar a aula.
 - 2026-12-28 (00.06, Mac): aula fechada em ~20 min, sem pedir dica. Respondeu o aquecimento desta vez (com o porquê errado). Fez os passos 1 e 2 sozinho e certo. Padrão confirmado: respostas curtas e genéricas ("o ambiente preparou", "carrega as credenciais"); completar frase com lacuna e pergunta de previsão funcionaram bem (destravaram o "de onde" e o PKIX × credencial). Errou a previsão do `-P '!emulador'` (achou que o perfil carregava as variáveis). Na 00.07 (beans), lembrar: rodar pelo terminal, não pelo IntelliJ (o IntelliJ não tem as variáveis do `ambiente.sh` e o SDK iria para a AWS real).
